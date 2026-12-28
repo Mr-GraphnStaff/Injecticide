@@ -220,6 +220,14 @@ independently authenticated. No dependency resolver or issuer trust is invented.
 
 ## Primary references
 
+The 0.20.1 rollout also repairs observed research-catalog lock failures. Its
+production WAL opt-in uses the patched SQLite runtime on the local named volume.
+Rollback holds the existing deployment lock, stops catalog users, and checkpoints
+the catalog back to DELETE before starting any older image. Conversion failure
+blocks that older startup for operator recovery. Install the reviewed
+`deploy/pi/injecticide-deploy` wrapper before approving this rollout; an external
+polling observer cannot enforce the required ordering.
+
 - [Agent Plugins specification](https://agent-plugins.org/specification)
 - [OpenAI plugin development](https://developers.openai.com/plugins/build/plugins)
 - [OpenAI MCP extensions](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md)

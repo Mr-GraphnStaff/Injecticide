@@ -106,6 +106,49 @@ deploy_commit() {
   wait_for_health
 }
 
+prepare_research_rollback() {
+  local candidate="$1" image_id users volume
+  local helper="injecticide-research-rollback-$$"
+  image_id="$(docker image inspect --format '{{.Id}}' "injecticide-research-mcp:${candidate:0:12}")" || return 1
+  # Hold the deployment flock and stop both catalog users before any older
+  # runtime can start. A separate polling observer cannot enforce this order.
+  compose "${candidate:0:12}" down --remove-orphans --timeout 30 || return 1
+  users="$(docker ps -q --filter volume=injecticide_research-data)" || return 1
+  [[ -z "$users" ]] || return 1
+  volume="$(docker volume inspect --format '{{.Driver}} {{json .Options}}' injecticide_research-data)" || return 1
+  [[ "$volume" == 'local null' || "$volume" == 'local {}' ]] || return 1
+  # Source: https://sqlite.org/wal.html (WAL-reset fix and safe journal change).
+  # Fail closed if the candidate runtime cannot safely checkpoint the catalog.
+  if timeout --foreground --kill-after=5s 120s docker run --rm --name "$helper" --interactive \
+    --user 10001:10001 --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --memory 256m \
+    --mount type=volume,source=injecticide_research-data,target=/data \
+    --entrypoint python "$image_id" -B -u - <<'PY'
+import sqlite3
+from pathlib import Path
+
+version = sqlite3.sqlite_version_info
+assert (version >= (3, 51, 3) or (3, 50, 7) <= version < (3, 51, 0)
+        or (3, 44, 6) <= version < (3, 45, 0)), "Unsafe rollback SQLite runtime"
+path = Path('/data/research.sqlite3')
+if path.exists():
+    with sqlite3.connect(path, timeout=10) as db:
+        if db.execute('PRAGMA journal_mode').fetchone()[0] == 'wal':
+            checkpoint = db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+            assert checkpoint[0] == 0, checkpoint
+        assert db.execute('PRAGMA journal_mode=DELETE').fetchone()[0] == 'delete'
+        assert db.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+print('Research rollback checkpoint completed; catalog journal is DELETE.')
+PY
+  then
+    return 0
+  fi
+  # Timeout disconnecting the Docker client must not leave a writer alive.
+  # A failed cleanup still returns failure and never starts the old stack.
+  timeout --foreground --kill-after=5s 20s docker rm --force "$helper" >/dev/null 2>&1 || true
+  return 1
+}
+
 main() {
   [[ "$EUID" -eq 0 ]] || fail "This command must run as root."
   [[ "$#" -eq 1 ]] || fail "Usage: injecticide-deploy <40-character commit SHA>"
@@ -155,6 +198,8 @@ main() {
   log "Candidate failed health checks."
   if [[ "$previous_commit" =~ ^[0-9a-f]{40}$ ]]; then
     log "Rolling back to ${previous_commit}."
+    prepare_research_rollback "$requested_commit" || \
+      fail "Research rollback preparation failed; older startup is blocked for safe operator recovery."
     deploy_commit "$previous_commit" || fail "Rollback failed; operator intervention is required."
     printf '%s\n' "$previous_commit" >"${DEPLOY_ROOT}/injecticide-current"
     printf '%s\n' "$previous_commit" >"$HEALTHY_MARKER"
