@@ -1,5 +1,22 @@
 # Plugin anatomy in scan reports
 
+## Portable and host-specific assessment (0.20.0)
+
+Portable Agent Plugins 1.0 and 1.1 have separate pinned schema support. The
+portable component projection reports manifest validity, individual component
+states, unsupported versions and incomplete discovery. Agent Plugins 1.1 root
+`hooks.json` differs from native host `hooks/hooks.json`; the declared format
+version controls its interpretation. The original Claude anatomy described below
+remains a separate host-specific projection.
+
+OpenAI inline `extensions.com.openai` replaces the compatibility overlay as a
+whole. The report identifies the settings source and ignored/superseded
+declarations. Portable skill discovery and components remain canonical. A valid
+portable package does not establish host support for every component or version.
+Malformed hook entries, unresolved executables and invalid component files retain
+explicit states. No hook runs during scanning. Executable targets receive static
+inspection even when configured outside conventional code directories.
+
 A plugin is a package of extensions with a shared identity. Its files can supply
 instructions, handlers, server connections and programs. Recognizing SKILL.md
 files alone does not explain those different roles.

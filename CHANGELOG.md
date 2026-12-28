@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.20.0 - 2026-12-28
+
+- Refresh sourced vendor profiles and portable plugin assessment for Agent
+  Plugins 1.1 while retaining version 1.0 support and separate host compatibility.
+- Assess supplied MCP Apps permissions, OpenAI extension declarations, captured
+  remote skills and artifact surfaces offline; distinguish declarations,
+  integrity evidence, authorization and unverified runtime enforcement.
+- Extend organization policy checks for extension access and missing mandatory
+  evidence without converting unknown observations into allowances.
+- Add source-cited standards evidence review, report views and Markdown/JSON
+  export coverage; refresh MITRE ATLAS and explicitly retain draft/beta status.
+- Retire vendor constraints no longer supported by the reviewed current sources.
+- Export measured file inventories as CycloneDX 1.7 with explicit coverage and
+  omission properties, and bind pinned schema bytes into the engine fingerprint.
+- Synchronize research/scanner approval versions. Existing correction approvals
+  require requalification against the new engine fingerprint; baseline scanning
+  remains available while approvals are stale or unavailable.
+
+
 ## 0.19.4 - 2026-11-27
 
 - Explain Claude Code plugin anatomy in scan reports and exports: component

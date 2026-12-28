@@ -1,5 +1,5 @@
 {
-  "version": "2026-10-26",
+  "version": "2026-12-28",
   "profiles": {
     "openai": {
       "vendor": "OpenAI",
@@ -8,8 +8,8 @@
       "documents": [
         {
           "url": "https://developers.openai.com/plugins/build/skills.md",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "e4f96c0d297f17fc1ce55472fce42de1c13c98d8e710ce8062d0656bcf5b1fa5"
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "453b0408a7d8fd131f8f69ad6a53824e5efa467226f139d8ed96edc786b7a792"
         }
       ],
       "requirements": {
@@ -56,8 +56,8 @@
       "documents": [
         {
           "url": "https://code.claude.com/docs/en/skills.md",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "acb1f1388ee96a516f707c42bac1e834b22df90081e5c2eccb90a2f76a5430f6"
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "d6488dd722900ad86c403c8e276a272e35220aab835ab2060ca97d9398c1a999"
         }
       ],
       "requirements": {
@@ -87,9 +87,9 @@
           "note": "No reviewed explicit constraint for this product in the selected vendor documentation."
         },
         "skill_listing_max_characters": {
-          "value": 1536,
+          "value": null,
           "source_url": "https://code.claude.com/docs/en/skills.md",
-          "note": "Combined description and when_to_use text is truncated in the listing; not a skill upload acceptance limit."
+          "note": "The prior 1,536-character listing claim is absent from the December reviewed document; no replacement cap was established."
         },
         "compatibility_max_characters": {
           "value": 500,
@@ -105,8 +105,8 @@
       "documents": [
         {
           "url": "https://support.claude.com/en/articles/12512198-how-to-create-custom-skills",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "c3919adcefab2ce1e260a3fa84ae684d60ae3bb8e3e71f239e31da466079f857",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "8384279622de17d7f294544a2610d282ee538227eee1e46cd49c7db9abfd6df8",
           "fingerprint_scope": "projected_text"
         }
       ],
@@ -122,9 +122,9 @@
           "note": "Maximum in Claude custom skill upload guide; not a Claude Code or API limit."
         },
         "description_max_characters": {
-          "value": 200,
+          "value": 1024,
           "source_url": "https://support.claude.com/en/articles/12512198-how-to-create-custom-skills",
-          "note": "Maximum in Claude custom skill upload guide; not a Claude Code or API limit."
+          "note": "Current Claude custom skill upload guide explicitly states 1,024 characters; replaces the October 200-character baseline."
         },
         "allowed_asset_types": {
           "value": null,
@@ -145,8 +145,8 @@
       "documents": [
         {
           "url": "https://geminicli.com/docs/cli/creating-skills/",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "e27e73ce5a20743d6ac99f5ae6b0552ec2e260c6e7ababfe185e50d7e66379a7",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "e0a3b3535c82f09822dd84e6110269ac25e59c0c3796482721ceec8383eac98b",
           "fingerprint_scope": "projected_text"
         }
       ],
@@ -194,8 +194,8 @@
       "documents": [
         {
           "url": "https://docs.github.com/en/copilot/concepts/customizations/plugins",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "c54bb833dd620ba51508c95fa31c074ff5f99a13d2005f5bb30cae7dd9a3d98d",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "382898d560f5c926739362270d89367b06bb264fccdbb674a251d300bbce5933",
           "fingerprint_scope": "projected_text"
         }
       ],
@@ -234,78 +234,297 @@
       "documents": [
         {
           "url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "reviewed_on": "2026-10-26",
-          "reviewed_sha256": "db5ccf6e3b692ff1ef5d5aa81792a8d0df2bb49379e60c14acd770a2b1e082c3"
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "114382eeca123a24f6b73a9a95ce8a1eb60a7481fb73b322d26e570869908e87"
         }
       ],
       "requirements": {
         "package_max_bytes": {
           "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "No reviewed explicit constraint for this import surface in the selected vendor documentation."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "name_max_characters": {
           "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "No reviewed explicit constraint for this import surface in the selected vendor documentation."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "description_max_characters": {
           "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "No reviewed explicit constraint for this import surface in the selected vendor documentation."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "allowed_asset_types": {
           "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "No reviewed explicit constraint for this import surface in the selected vendor documentation."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "allowed_artifact_types": {
           "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "No reviewed explicit constraint for this import surface in the selected vendor documentation."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "skill_md_max_bytes": {
-          "value": 262144,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "supporting_file_max_bytes": {
-          "value": 1048576,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "skill_resources_max_bytes": {
-          "value": 5242880,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "generated_archives_max_bytes": {
-          "value": 8388608,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "skill_max_files": {
-          "value": 100,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "import_max_skills": {
-          "value": 5,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "catalog_max_pages": {
-          "value": 10,
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "OpenAI submission-time MCP skill import only; not a general plugin upload or API limit."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
         },
         "resource_content_encodings": {
-          "value": [
-            "UTF-8 text",
-            "base64-encoded blob"
-          ],
+          "value": null,
           "source_url": "https://developers.openai.com/plugins/build/mcp-server.md",
-          "note": "Resource transport encodings; does not establish allowed file extensions or generated artifact types."
+          "note": "The December reviewed MCP server guide no longer documents the prior submission-time skill-import section. The previous claim is retired; current import acceptance is unverified."
+        }
+      }
+    },
+    "codex": {
+      "vendor": "OpenAI",
+      "product": "Codex standalone and plugin skills",
+      "source_id": "requirements-codex",
+      "documents": [
+        {
+          "url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "b36d017d3951cd90e694ca4ad9a35b043d235f1eb3d38416abf5a63a6f756c92"
+        },
+        {
+          "url": "https://developers.openai.com/plugins/build/plugins.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "c4c07152550e26f4e0409b8534761ef9240a2994ae8a7f33471ff60130d74658"
+        }
+      ],
+      "requirements": {
+        "package_max_bytes": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "name_max_characters": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "description_max_characters": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "allowed_asset_types": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "allowed_artifact_types": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "resource_directories": {
+          "value": [
+            "references/",
+            "assets/",
+            "scripts/",
+            "agents/"
+          ],
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "Documented supporting layout, not a file-type allowlist or proof of execution."
+        },
+        "plugin_settings_precedence": {
+          "value": "extensions.com.openai replaces .codex-plugin/plugin.json settings when an object",
+          "source_url": "https://developers.openai.com/plugins/build/plugins.md",
+          "note": "Root identity and portable components remain canonical; these settings are not merged."
+        },
+        "lifecycle_hooks_surface": {
+          "value": "manually installed Codex desktop plugins",
+          "source_url": "https://developers.openai.com/plugins/build/plugins.md",
+          "note": "Host-specific restriction; lifecycle-hook plugins are not eligible for the public plugin directory."
+        },
+        "initial_listing_descriptions": {
+          "value": "omitted by default starting Codex CLI 0.176.0",
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "Required descriptions remain metadata; CLI listing behavior is version- and configuration-dependent."
+        }
+      }
+    },
+    "chatgpt": {
+      "vendor": "OpenAI",
+      "product": "ChatGPT skills and plugins",
+      "source_id": "requirements-chatgpt",
+      "documents": [
+        {
+          "url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "b36d017d3951cd90e694ca4ad9a35b043d235f1eb3d38416abf5a63a6f756c92"
+        },
+        {
+          "url": "https://developers.openai.com/plugins/build/plugins.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "c4c07152550e26f4e0409b8534761ef9240a2994ae8a7f33471ff60130d74658"
+        }
+      ],
+      "requirements": {
+        "package_max_bytes": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "name_max_characters": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "description_max_characters": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "allowed_asset_types": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "allowed_artifact_types": {
+          "value": null,
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "No explicit product-specific numeric cap or allowlist established in this reviewed surface."
+        },
+        "resource_directories": {
+          "value": [
+            "references/",
+            "assets/",
+            "scripts/",
+            "agents/"
+          ],
+          "source_url": "https://learn.chatgpt.com/docs/build-skills.md",
+          "note": "Documented supporting layout, not a file-type allowlist or proof of execution."
+        },
+        "plugin_settings_precedence": {
+          "value": "extensions.com.openai replaces .codex-plugin/plugin.json settings when an object",
+          "source_url": "https://developers.openai.com/plugins/build/plugins.md",
+          "note": "Root identity and portable components remain canonical; these settings are not merged."
+        },
+        "lifecycle_hooks_surface": {
+          "value": "manually installed Codex desktop plugins",
+          "source_url": "https://developers.openai.com/plugins/build/plugins.md",
+          "note": "Host-specific restriction; lifecycle-hook plugins are not eligible for the public plugin directory."
+        }
+      }
+    },
+    "claude-api": {
+      "vendor": "Anthropic",
+      "product": "Claude API Agent Skills",
+      "source_id": "requirements-claude-api",
+      "documents": [
+        {
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "87bbc804146281f0a67a38124a1c404842456ab241c1555b683943ee66e8c5b2"
+        }
+      ],
+      "requirements": {
+        "name_max_characters": {
+          "value": 64,
+          "source_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "note": "API Agent Skills overview field requirement; not a plugin/runtime certification."
+        },
+        "description_max_characters": {
+          "value": 1024,
+          "source_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "note": "API Agent Skills overview field requirement."
+        },
+        "reserved_name_words": {
+          "value": [
+            "anthropic",
+            "claude"
+          ],
+          "source_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "note": "API name constraints; separate from the portable format."
+        },
+        "runtime_dependency_install": {
+          "value": "not_available",
+          "source_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "note": "API Skills require dependencies already available in their execution environment."
+        },
+        "allowed_artifact_types": {
+          "value": null,
+          "source_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
+          "note": "No exhaustive generated-artifact allowlist established by the overview."
+        }
+      }
+    },
+    "claude-cowork": {
+      "vendor": "Anthropic",
+      "product": "Claude Cowork account plugins and skills",
+      "source_id": "requirements-claude-cowork",
+      "documents": [
+        {
+          "url": "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "5f316e12d7a897b1749368614bdeb5782b49a1d4dfc95572fc61152c0c16c646",
+          "fingerprint_scope": "projected_text"
+        },
+        {
+          "url": "https://code.claude.com/docs/en/skills.md",
+          "reviewed_on": "2026-12-28",
+          "reviewed_sha256": "d6488dd722900ad86c403c8e276a272e35220aab835ab2060ca97d9398c1a999"
+        }
+      ],
+      "requirements": {
+        "hooks_and_subagents": {
+          "value": "Cowork and Claude Code; inactive in chat",
+          "source_url": "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+          "note": "Account installation does not imply identical active components across hosts."
+        },
+        "connectors_route": {
+          "value": "Anthropic cloud or configured MCP tunnel",
+          "source_url": "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+          "note": "Local package analysis cannot prove remote reachability or authorization."
+        },
+        "frontmatter_profile": {
+          "value": [
+            "name",
+            "description",
+            "license",
+            "compatibility",
+            "metadata",
+            "allowed-tools"
+          ],
+          "source_url": "https://code.claude.com/docs/en/skills.md",
+          "note": "Uploaded personal skills use portable fields; Claude Code-only fields do not transfer to account uploads."
+        },
+        "allowed_artifact_types": {
+          "value": null,
+          "source_url": "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+          "note": "No exhaustive generated-artifact allowlist established by this guide."
         }
       }
     }

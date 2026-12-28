@@ -4,7 +4,9 @@ const EDITOR_DESTINATIONS = [
     ['claude-ai', 'Claude.ai', 'zip', 'Claude.ai documents packaged ZIP uploads.'],
     ['claude-code', 'Claude Code', 'zip', 'Claude Code discovers skill directories; extract this archive before installation.'],
     ['claude-api', 'Claude API', 'zip', 'Claude API documents packaged ZIP uploads.'],
+    ['claude-cowork', 'Claude Cowork', 'zip', 'Cowork compatibility is assessed separately; host installation and permissions remain unverified.'],
     ['openai-codex', 'OpenAI Codex', 'zip', 'Codex discovers skill directories; extract this archive before installation.'],
+    ['openai-chatgpt', 'ChatGPT', 'zip', 'This is a single skill package; plugin distribution and native installation require separate verification.'],
     ['openai-api', 'OpenAI API', 'zip', 'Use the documented ZIP upload flow for the receiving API.'],
     ['gemini-cli', 'Gemini CLI', 'skill', 'Gemini CLI documents .skill packages and local installation.'],
 ];

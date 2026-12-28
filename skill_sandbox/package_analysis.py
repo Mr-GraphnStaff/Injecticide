@@ -160,8 +160,14 @@ def enrich_result(result, text_sources, upload_bytes, target_runtime="auto", sup
             entry.setdefault("analysis_coverage", {})["result_display"] = {
                 "status": "complete", "findings_before_limit": len(entry["findings"]),
                 "findings_displayed": len(entry["findings"]), "reason": "No per-file finding display limit reached."}
-    apply_instruction_policy(entries, source_channel)
+    captured_entries = [entry for entry in entries if entry.get("source_origin", {}).get("capture_only") is True]
+    ordinary_entries = [entry for entry in entries if entry.get("source_origin", {}).get("capture_only") is not True]
+    apply_instruction_policy(ordinary_entries, source_channel)
+    # A capture's remote instructions do not acquire user-turn authority merely
+    # because a trusted adapter supplied the containing package in a user turn.
+    apply_instruction_policy(captured_entries, "retrieved_document")
     result["analysis_context"] = {"source_channel": source_channel,
+                                   "remote_capture_source_channel": "retrieved_document" if captured_entries else None,
                                    "provenance": "adapter_supplied_analysis_context",
                                    "runtime_source_verified": False,
                                    "confidence_meaning": "syntax_evidence_strength_not_calibrated_probability",
@@ -173,6 +179,11 @@ def enrich_result(result, text_sources, upload_bytes, target_runtime="auto", sup
     coverage["plugin_anatomy"] = {"status": anatomy["analysis_status"], "display_status": anatomy["status"],
                                   "omitted_components": anatomy["omitted_components"], "omitted_plugins": anatomy["omitted_plugins"]}
     if anatomy["analysis_status"] == "partial":
+        coverage["status"] = "partial"
+    portable = analysis["portable_components"]
+    coverage["portable_components"] = {"status": portable["analysis_status"], "display_status": portable["status"],
+                                        "omitted_components": portable["omitted_components"], "omitted_plugins": portable["omitted_plugins"]}
+    if portable["analysis_status"] == "partial":
         coverage["status"] = "partial"
     coverage["package_effects"] = {"status": effects["status"], "limits": effects["limits"], "scope": effects["coverage"]["scope"]}
     if effects["status"] == "partial":

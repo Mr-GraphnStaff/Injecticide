@@ -14,7 +14,7 @@ from pathlib import Path
 import subprocess
 from datetime import date
 
-SCANNER_VERSION = "0.19.4"
+SCANNER_VERSION = "0.20.0"
 
 try:
     from .package_formats import bounded_data
@@ -186,11 +186,16 @@ def scanner_metadata():
         engine_digest.update(("rules/"+source.name).encode("utf-8")+b"\0")
         engine_digest.update(len(raw).to_bytes(8,"big"))
         engine_digest.update(raw)
+    for source in sorted((base / "schemas").glob("*.json"), key=lambda item: item.name):
+        raw = source.read_bytes()
+        engine_digest.update(("schemas/" + source.name).encode("utf-8") + b"\0")
+        engine_digest.update(len(raw).to_bytes(8, "big"))
+        engine_digest.update(raw)
     manifest = base / "vendor_validators" / "manifest.json"
     if manifest.is_file():
         engine_digest.update(b"vendor_validators/manifest.json\0" + manifest.read_bytes())
     catalogs = []
-    for name in ("violations", "dispositions", "package_sources", "skill_standards", "standards_sources", "obsession_signatures"):
+    for name in ("violations", "dispositions", "package_sources", "skill_standards", "standards_sources", "obsession_signatures", "assurance_standards"):
         path = base / "rules" / (name + ".json")
         data = json.loads(path.read_text())
         reviewed = data.get("last_reviewed")
@@ -199,9 +204,9 @@ def scanner_metadata():
                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                          "freshness": "unknown" if age is None or age < 0 else "stale" if age > 90 else "current",
                          "age_days": age})
-    return {"scanner_version": SCANNER_VERSION, "adapter_version": "2026-11-27", "catalogs": catalogs,
+    return {"scanner_version": SCANNER_VERSION, "adapter_version": "2026-12-28", "catalogs": catalogs,
             "engine_source_sha256": engine_digest.hexdigest(),
-            "engine_fingerprint_scope": "Sorted scanner Python modules, shipped rule catalogs and validator manifest; excludes uploaded content.",
+            "engine_fingerprint_scope": "Sorted scanner Python modules, shipped rule catalogs, pinned JSON schemas and schema provenance, and validator manifest; excludes uploaded content.",
             "update_policy": "reviewed_application_release_and_gated_correction_packs", "automatic_research_activation": False,
             "network_access_during_static_analysis": False,
             "network_scope": "Built-in static analyzers never connect; optional administrator verifier isolation is operator-managed",

@@ -1,4 +1,18 @@
-# Scanner evidence contracts (0.7.0)
+# Scanner evidence contracts
+
+## December 2026 additions
+
+The final report includes extension security, portable component assessment,
+standards evidence mapping and a CycloneDX 1.7 file inventory. Captured remote
+skill instructions remain an untrusted retrieved-document source even if the
+containing upload is analyzed as a user turn. Byte/manifest consistency never
+authenticates a publisher or approves future remote content. Unsupported or
+incomplete captures retain coverage and approval floors.
+
+The engine fingerprint now includes pinned JSON schemas and schema provenance
+alongside scanner modules and catalogs. The new assurance catalog appears in the
+catalog inventory. BOM export uses sanitized report paths and measured hashes;
+it does not invent resolved dependencies, model inventories or build provenance.
 
 The scanner reports observations, coverage, compatibility and policy separately.
 No uploaded executable code is run by a static scan. A matching pattern or valid

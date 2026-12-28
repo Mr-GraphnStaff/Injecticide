@@ -117,7 +117,25 @@ def test_shipped_capacity_and_deadline_cover_current_seed_registry():
     root = Path(__file__).resolve().parents[1]
     compose = yaml.safe_load((root / "docker-compose.yml").read_text())
     env = compose["services"]["research_mcp"]["environment"]
-    assert "RESEARCH_PAGE_BUDGET=${INJECTICIDE_RESEARCH_PAGE_BUDGET:-100}" in env
+    assert "RESEARCH_PAGE_BUDGET=${INJECTICIDE_RESEARCH_PAGE_BUDGET:-150}" in env
     assert "RESEARCH_CYCLE_SECONDS=${INJECTICIDE_RESEARCH_CYCLE_SECONDS:-600}" in env
     enabled = [s for s in json.loads((root / "research_mcp/sources.json").read_text())["sources"] if s.get("enabled", True)]
-    assert sum(len(s["seeds"]) for s in enabled) <= 100
+    assert sum(len(s["seeds"]) for s in enabled) <= 150
+
+
+def test_current_registry_attempts_fit_bounded_budget_without_network(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    registry = json.loads((root / "research_mcp/sources.json").read_text())
+    enabled = [source for source in registry["sources"] if source.get("enabled", True)]
+    catalog = catalog_with_counts(tmp_path, [len(source["seeds"]) for source in enabled])
+    report = collector(catalog, interval=86400, page_budget=150, cycle_seconds=600).collect()
+    assert report["attempted"] == sum(len(source["seeds"]) for source in enabled)
+    assert report["unattempted_pages"] == 0
+    assert report["failures"] == 0
+    # Synthetic successful fetches prove scheduling capacity, not live coverage.
+
+
+@pytest.mark.parametrize("budget", [0, 151, True, 1.5])
+def test_document_attempt_budget_remains_bounded(budget):
+    with pytest.raises(ValueError, match="page budget"):
+        Collector(None, page_budget=budget)

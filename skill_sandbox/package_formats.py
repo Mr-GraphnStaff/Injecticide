@@ -6,8 +6,10 @@ Runtime references are recorded in rules/package_sources.json.
 from __future__ import annotations
 
 import json
+import ipaddress
 import re
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -16,9 +18,15 @@ from referencing import Registry
 SCHEMA_ROOT = Path(__file__).resolve().parent / "schemas"
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
-RUNTIMES = ("auto", "generic", "claude-code", "claude-upload", "openai", "openai-mcp-import", "copilot", "gemini", "cursor", "cascade", "kiro", "openclaw")
+PORTABLE_VERSIONS = ("1.0.0", "1.1.0")
+PLUGIN_SCHEMAS = {f"https://agent-plugins.org/schemas/{version}/plugin.schema.json": version
+                  for version in PORTABLE_VERSIONS}
+MCP_SCHEMAS = {f"https://agent-plugins.org/schemas/{version}/mcp.schema.json": version
+               for version in PORTABLE_VERSIONS}
+RUNTIMES = ("auto", "generic", "claude-code", "claude-upload", "claude-api", "claude-cowork", "openai", "codex", "chatgpt", "openai-mcp-import", "copilot", "gemini", "cursor", "cascade", "kiro", "openclaw")
 BASE_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
-CODE_FIELDS = {"argument-hint", "arguments", "disable-model-invocation", "user-invocable", "model", "context", "agent", "hooks", "disallowed-tools"}
+CODE_FIELDS = {"argument-hint", "arguments", "disable-model-invocation", "user-invocable", "model", "context", "agent", "hooks", "disallowed-tools",
+               "when_to_use", "effort", "background", "shell", "paths"}
 MAX_CONFIG_CHARS = 131072
 
 
@@ -81,7 +89,7 @@ def bounded_data(text: str, kind: str = "json"):
         raise ValueError("Invalid configuration syntax") from exc
 
 
-def frontmatter(text: str):
+def frontmatter(text: str, *, allow_empty=False):
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         raise ValueError("Missing YAML frontmatter")
@@ -89,6 +97,8 @@ def frontmatter(text: str):
     for end, line in enumerate(lines[1:], 1):
         if line.strip() == "---":
             data = bounded_data("\n".join(lines[1:end]), "yaml")
+            if data is None and allow_empty:
+                return {}
             if not isinstance(data, dict):
                 raise ValueError("Skill frontmatter must be a mapping")
             return data
@@ -151,19 +161,27 @@ def safe_package_path(base: str, value: str):
     return "/".join(parts)
 
 
-def _schema_findings(data, kind, path):
+def _portable_schema(kind, version):
+    """Select reviewed local schemas only, never an uploaded URL."""
+    if version not in PORTABLE_VERSIONS or kind not in {"plugin", "mcp", "hooks"} or (kind == "hooks" and version == "1.0.0"):
+        raise ValueError("Unsupported portable schema")
+    return json.loads((SCHEMA_ROOT / f"agent-plugins-{version}.{kind}.json").read_text(encoding="utf-8"))
+
+
+def _schema_findings(data, kind, path, version="1.0.0"):
     """Pinned schemas have internal refs only; remote retrieval is disabled."""
-    schema = json.loads((SCHEMA_ROOT / f"agent-plugins-1.0.0.{kind}.json").read_text())
+    schema = _portable_schema(kind, version)
     known = set(schema["properties"])
     issues = []
     candidate = dict(data)
     # The normative spec says unknown core keys are reported and ignored.
-    for key in set(candidate) - known:
+    for key in sorted(set(candidate) - known):
         issues.append({"id": "unknown_manifest_field", "path": path, "detail": f"Ignored core field: {key}", "severity": "warning"})
         candidate.pop(key)
     if kind == "plugin" and "extensions" in candidate and not isinstance(candidate["extensions"], dict):
-        issues.append({"id": "invalid_extensions", "path": path, "detail": "Non-object extensions ignored", "severity": "warning"})
-        candidate.pop("extensions")
+        issues.append({"id": "invalid_extensions", "path": path, "detail": "Non-object extensions are not a valid namespace map", "severity": "error" if version == "1.1.0" else "warning"})
+        if version == "1.0.0":
+            candidate.pop("extensions")
     validator = Draft202012Validator(schema, registry=Registry())
     for error in validator.iter_errors(candidate):
         issues.append({"id": "manifest_schema", "path": path, "detail": "Schema constraint failed: " + str(error.validator) + " at " + "/".join(str(p) for p in error.absolute_path)[:200], "severity": "error"})
@@ -213,10 +231,11 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                 root = str(PurePosixPath(path).parent)
                 root = "" if root == "." else root
                 schema = data.get("$schema")
-                if schema == PLUGIN_SCHEMA:
-                    profiles.append({"format": "agent-plugins", "version": "1.0.0", "path": path})
-                    packages.append({"kind": "plugin", "profile": "agent-plugins", "root": root, "manifest": path})
-                    issues.extend(_schema_findings(data, "plugin", path))
+                if isinstance(schema, str) and schema in PLUGIN_SCHEMAS:
+                    version = PLUGIN_SCHEMAS[schema]
+                    profiles.append({"format": "agent-plugins", "version": version, "path": path})
+                    packages.append({"kind": "plugin", "profile": "agent-plugins", "version": version, "root": root, "manifest": path})
+                    issues.extend(_schema_findings(data, "plugin", path, version))
                     extensions = data.get("extensions", {})
                     if isinstance(extensions, dict):
                         for namespace, runtime in (("com.openai", "openai"), ("com.github.copilot", "copilot")):
@@ -232,8 +251,8 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                 packages.append({"kind": "mcp_bundle", "profile": "mcpb", "root": str(PurePosixPath(path).parent), "manifest": path})
             if name == "openai.yaml":
                 indicators.add("openai")
-            if name == "mcp.json" and data.get("$schema") == MCP_SCHEMA:
-                issues.extend(_schema_findings(data, "mcp", path))
+            if name == "mcp.json" and isinstance(data.get("$schema"), str) and data["$schema"] in MCP_SCHEMAS:
+                issues.extend(_schema_findings(data, "mcp", path, MCP_SCHEMAS[data["$schema"]]))
         if name == "SKILL.md":
             format_coverage = {"status": "complete_input", "supplied_characters": len(text),
                                "inspected_characters": None, "parser_max_characters": MAX_CONFIG_CHARS,
@@ -248,7 +267,11 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                      "validation": "valid_portable_profile" if portable_selected else "parsed_vendor_compatibility_unverified",
                      "validation_authority": authority}
             try:
-                data = frontmatter(text)
+                if target_runtime == "claude-code" and (not text.splitlines() or text.splitlines()[0] != "---"):
+                    data = {}
+                    format_coverage["reason"] = "Explicit Claude Code profile treats a file without first-line frontmatter as body content; portable base checks remain separate."
+                else:
+                    data = frontmatter(text, allow_empty=target_runtime == "claude-code")
                 skill["field_lengths"] = {key: len(data[key]) for key in ("name", "description", "compatibility")
                                          if isinstance(data.get(key), str)}
                 skill["frontmatter"] = data
@@ -260,7 +283,18 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                 # Claude runtime format error. Their portable check still fails
                 # explicitly in the separate standards assessment.
                 known_code_extensions = target_runtime == "claude-code" and (set(data) - BASE_FIELDS) <= CODE_FIELDS
+                code_shape_exceptions = set()
+                if target_runtime == "claude-code":
+                    if "name" not in data:
+                        code_shape_exceptions.update({"name_required", "name_length", "name_characters", "name_hyphens", "name_directory_match"})
+                    if "description" not in data:
+                        code_shape_exceptions.update({"description_required", "description_length"})
+                    if isinstance(data.get("allowed-tools"), list) and all(isinstance(item, str) for item in data["allowed-tools"]):
+                        code_shape_exceptions.add("allowed_tools_value")
+                    if isinstance(data.get("metadata"), dict):
+                        code_shape_exceptions.add("metadata_value")
                 problems = [check["message"] for check in checks if check["status"] == "fail"
+                            and check["id"] not in code_shape_exceptions
                             and not (check["id"] == "frontmatter_fields" and known_code_extensions)]
                 # Injecticide's version declaration policy applies in every
                 # runtime profile. Markdown/version examples are not parsed as
@@ -275,12 +309,21 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                             "source_url": "https://agentskills.io/specification#metadata-field",
                             "enforcement": "selected_local_format_contract",
                             "vendor_compatibility_verified": False}})
-                if set(data) - BASE_FIELDS and target_runtime in {"generic", "claude-upload"}:
-                    issues.append({"id": "skill_frontmatter" if target_runtime == "claude-upload" else "frontmatter_extension",
+                if set(data) - BASE_FIELDS and target_runtime in {"generic", "claude-upload", "claude-api", "claude-cowork"}:
+                    issues.append({"id": "frontmatter_extension" if target_runtime == "generic" else "skill_frontmatter",
                                    "path": path, "detail": "Additional frontmatter fields are assessed separately from portable base constraints; selected vendor acceptance is unverified.",
                                    "severity": "warning", "authority": {**authority, "enforcement": "advisory_only"}})
                 if set(data) & CODE_FIELDS:
                     indicators.add("claude-code")
+                if target_runtime == "claude-code":
+                    skill["host_frontmatter"] = {
+                        "profile": "claude-code", "reviewed_on": "2026-12-28",
+                        "recognized_extension_fields": sorted(set(data) & CODE_FIELDS),
+                        "source_url": "https://code.claude.com/docs/en/skills#frontmatter-reference",
+                        "runtime_verified": False,
+                        "notes": ["Claude Code fields are optional; portable base checks remain separate.",
+                                  "Claude.ai uploads, Cowork uploads and the Skills API do not accept Code-only fields.",
+                                  "Tool preapproval and restrictions depend on host and managed settings."]}
                 for problem in problems:
                     issues.append({"id": "skill_frontmatter", "path": path, "detail": problem,
                                    "severity": "error" if portable_selected else "warning", "authority": authority})
@@ -317,21 +360,299 @@ def inspect_formats(records, texts, target_runtime="auto", filename=""):
                                "authority": {"kind": "vendor_compatibility", "applicability": "unverified_for_selected_runtime", "enforcement": "advisory_only"}})
         if package["profile"] == "agent-plugins":
             mcp = (package["root"] + "/mcp.json").lstrip("/")
-            if mcp in config_data and config_data[mcp].get("$schema") != MCP_SCHEMA:
+            expected = f'https://agent-plugins.org/schemas/{package["version"]}/mcp.schema.json'
+            if mcp in config_data and config_data[mcp].get("$schema") != expected:
                 issues.append({"id": "manifest_schema", "path": mcp, "detail": "Portable MCP configuration requires its supported canonical schema identifier", "severity": "error"})
         siblings = [p for p in packages if p["root"] == package["root"] and p["manifest"] != package["manifest"]]
-        if siblings:
+        known_openai_overlay = {p["profile"] for p in [package, *siblings]} == {"agent-plugins", "codex-plugin"}
+        if siblings and not known_openai_overlay:
             issues.append({"id": "multiple_manifest_profiles", "path": package["manifest"], "detail": "Multiple package manifests share a root; runtime precedence requires review", "severity": "warning"})
     kinds = {p["kind"] for p in packages}
     kind = "mixed_package" if len(kinds) > 1 else next(iter(kinds), "skill" if skills else "instruction_file" if texts else "unknown")
     anatomy, configuration_roots, instruction_paths = plugin_anatomy(records, texts, config_data, packages, target_runtime, filename)
+    portable, portable_roots, portable_instructions = portable_components(records, texts, config_data, packages, skills)
+    configuration_roots.update(portable_roots)
+    instruction_paths = sorted(set(instruction_paths) | set(portable_instructions))
     return {"artifact_kind": kind, "packages": packages, "format_profiles": profiles,
             "runtime_targets": [{"runtime": r, "evidence": "structural_indicator_not_publisher_identity"} for r in sorted(indicators)],
             "target_runtime": target_runtime, "publisher_provenance": "unverified", "format_findings": issues[:100],
             "validation_scope": "explicit_portable_contracts_and_local_parse_safety; vendor_acceptance_checked_separately", "skills": skills,
             "components": components[:500], "configurations": config_data,
-            "plugin_anatomy": anatomy, "configuration_roots": configuration_roots,
+            "plugin_anatomy": anatomy, "portable_components": portable, "configuration_roots": configuration_roots,
             "instruction_paths": instruction_paths}
+
+
+def _portable_executable(command, root, paths):
+    """Lexical executable evidence only. No shell, PATH search or expansion."""
+    if not isinstance(command, str) or not command or any(ord(c) < 32 for c in command):
+        return None, "invalid_executable_token"
+    if command.startswith("./"):
+        target = safe_package_path(root, command)
+        if target is None:
+            return None, "executable_path_escapes_plugin"
+        return target, None if target in paths else "executable_not_supplied"
+    if any(c in command for c in "/\\") or re.search(r"\s|[;&|`]", command):
+        return None, "command_requires_bare_name_or_plugin_relative_executable"
+    return None, None
+
+
+def _portable_server_reason(server, root, paths):
+    """Additional normative semantics not expressed by the JSON schemas."""
+    if server.get("type") == "stdio":
+        target, reason = _portable_executable(server.get("command"), root, paths)
+        if reason:
+            return reason, target
+        cwd = server.get("cwd")
+        if cwd is not None:
+            base, suffix, package_cwd = root, None, True
+            if cwd.startswith("./"):
+                suffix = cwd
+            elif cwd == "${PLUGIN_ROOT}" or cwd.startswith("${PLUGIN_ROOT}/"):
+                suffix = "./" + cwd[len("${PLUGIN_ROOT}"):].lstrip("/")
+            elif cwd == "${PLUGIN_DATA}" or cwd.startswith("${PLUGIN_DATA}/"):
+                base, suffix, package_cwd = "", "./" + cwd[len("${PLUGIN_DATA}"):].lstrip("/"), False
+            if suffix is None or safe_package_path(base, suffix) is None:
+                return "working_directory_escapes_declared_root", target
+            if package_cwd and safe_package_path(base, suffix) in paths:
+                return "working_directory_is_packaged_file", target
+        return None, target
+    try:
+        address = urlsplit(server.get("url", ""))
+        loopback = address.hostname == "localhost"
+        if address.hostname and not loopback:
+            try:
+                loopback = ipaddress.ip_address(address.hostname).is_loopback
+            except ValueError:
+                pass
+        if (address.scheme not in {"http", "https"} or not address.hostname or re.search(r"\s", server["url"])
+                or address.username is not None or address.password is not None or "#" in server["url"]
+                or address.scheme == "http" and not loopback):
+            return "endpoint_violates_portable_url_requirements", None
+        address.port  # reject malformed/out-of-range ports without contacting the URL
+    except (ValueError, TypeError):
+        return "endpoint_violates_portable_url_requirements", None
+    headers = server.get("headers", {})
+    names = set()
+    for name, value in headers.items():
+        if (name.lower() in names or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
+                or any(ord(c) < 32 and c != "\t" or ord(c) == 127 or ord(c) > 255 for c in value)):
+            return "invalid_or_case_colliding_http_headers", None
+        names.add(name.lower())
+    return None, None
+
+
+def portable_components(records, texts, configs, packages, skills):
+    """Explain versioned portable discovery and OpenAI settings precedence.
+
+    Sources reviewed 2026-12-28: https://agent-plugins.org/specification and
+    https://developers.openai.com/plugins/build/plugins . This is a static
+    interpretation, not an implementation or certification of a plugin host.
+    No commands, arguments, endpoints, environment values or inline prompts are
+    copied into this evidence projection. All supplied files stay inspected.
+    """
+    paths = {row["path"] for row in records if isinstance(row.get("path"), str)}
+    roots = {p["root"] for p in packages}
+    report = {"schema": "injecticide-portable-components/v1", "reviewed_on": "2026-12-28",
+              "status": "not_applicable", "analysis_status": "not_applicable", "plugins": [],
+              "component_count": 0, "omitted_components": 0, "omitted_plugins": 0,
+              "sources": ["https://agent-plugins.org/specification", "https://developers.openai.com/plugins/build/plugins"],
+              "scope": "Declared format and component selection only; no installation, tool call or subprocess execution.",
+              "limits": ["Host/version support, trust approvals, executable permissions and runtime enforcement were not verified.",
+                         "Virtual archive paths do not establish installed filesystem containment or symlink safety.",
+                         "Ignored and invalid components remain included in independent static security inspection."]}
+    configuration_roots, instructions = {}, set()
+    partial = False
+
+    def owned(path, root):
+        prefix = root + "/" if root else ""
+        return (path.startswith(prefix) and "!/" not in path[len(prefix):]
+                and not any(other != root and (not root or other.startswith(prefix))
+                            and path.startswith(other + "/") for other in roots))
+
+    def resolve(root, raw):
+        if not isinstance(raw, str) or not raw.startswith("./") or "${" in raw:
+            return None
+        target = safe_package_path(root, raw)
+        return target if target and owned(target, root) else None
+
+    selected = [p for p in packages if p["profile"] in {"agent-plugins", "codex-plugin"}]
+    # An overlay is part of the portable root's host projection, not a second plugin.
+    portable_roots = {p["root"] for p in selected if p["profile"] == "agent-plugins"}
+    selected = [p for p in selected if p["profile"] != "codex-plugin" or p["root"] not in portable_roots]
+    report["omitted_plugins"] = max(0, len(selected) - 32)
+    partial = report["omitted_plugins"] > 0
+    for package in selected[:32]:
+        root, manifest = package["root"], package["manifest"]
+        prefix = root + "/" if root else ""
+        data = configs[manifest]
+        version = package.get("version")
+        portable = package["profile"] == "agent-plugins"
+        manifest_errors = _schema_findings(data, "plugin", manifest, version) if portable else []
+        manifest_valid = not any(row["severity"] == "error" for row in manifest_errors)
+        plugin = {"root": root or ".", "manifest": manifest, "version": version,
+                  "manifest_status": "valid_supported_format" if portable and manifest_valid else "invalid" if portable else "vendor_acceptance_unverified",
+                  "components": [], "host_support": "unverified"}
+        report["plugins"].append(plugin)
+
+        def add(kind, path, state="observed", **fields):
+            nonlocal partial
+            report["component_count"] += 1
+            if state in {"unresolved", "disabled_invalid_configuration", "skipped_invalid_entry", "disabled_invalid_manifest"}:
+                partial = True
+            if report["component_count"] > 500:
+                report["omitted_components"] += 1
+                return
+            plugin["components"].append({"kind": kind, "path": path, "state": state,
+                                         "execution": "not_observed", **fields})
+
+        def parsed(path):
+            if path not in paths or not owned(path, root):
+                return None
+            configuration_roots[path] = root
+            if path not in configs and path in texts:
+                try:
+                    value = bounded_data(texts[path])
+                    if isinstance(value, dict):
+                        configs[path] = value
+                except ValueError:
+                    pass
+            return configs.get(path)
+
+        def native_hook(path, value, source_kind):
+            """Retain native hook structure and prompt sources without running it."""
+            events = value.get("hooks", value) if isinstance(value, dict) else None
+            if not isinstance(events, dict):
+                add("openai_hooks", path, "unresolved", reason="Native hook configuration is not an event map.")
+                return
+            add("openai_hooks", path, discovery=source_kind,
+                reason="Selected native hook declaration; host schema support, trust and execution remain unverified.")
+            pending, examined = [events], 0
+            while pending and examined < 10000:
+                current = pending.pop()
+                examined += 1
+                if isinstance(current, dict):
+                    handler_type = current.get("type")
+                    if isinstance(handler_type, str) and handler_type in {"prompt", "agent"} and isinstance(current.get("prompt"), str):
+                        instructions.add(path)
+                    pending.extend(current.values())
+                elif isinstance(current, list):
+                    pending.extend(current)
+            if pending:
+                add("openai_hooks", path, "unresolved", reason="Native hook inspection budget exceeded.")
+
+        if portable and not manifest_valid:
+            add("plugin", manifest, "disabled_invalid_manifest", reason="Portable manifest prevents component discovery; all supplied bytes remain security-inspected.")
+            continue
+
+        if portable:
+            skill_prefix = prefix + "skills/"
+            if prefix + "skills" in paths:
+                add("skills", prefix + "skills", "disabled_invalid_configuration", reason="Fixed skills location is a file rather than a directory.")
+            else:
+                for skill in skills:
+                    path = skill["path"]
+                    if owned(path, root) and path.startswith(skill_prefix) and len(path[len(skill_prefix):].split("/")) == 2:
+                        valid = all(row["status"] != "fail" for row in skill.get("portable_checks", [])) and bool(skill.get("portable_checks"))
+                        state = "observed" if valid else "skipped_invalid_entry"
+                        add("skills", path, state, reason="Immediate child skill under the fixed portable location.")
+                        if valid:
+                            instructions.add(path)
+            for kind, filename, field, definition in (("mcpServers", "mcp.json", "mcpServers", "server"),
+                                                       ("hooks", "hooks.json", "hooks", "handler")):
+                path = prefix + filename
+                if path not in paths and not any(p.startswith(path + "/") for p in paths):
+                    continue  # Absent optional locations are not errors.
+                if kind == "hooks" and version == "1.0.0":
+                    add(kind, path, "unsupported_in_declared_version", reason="Portable hooks were introduced in 1.1; native host hooks are assessed separately.")
+                    continue
+                config = parsed(path)
+                expected = f"https://agent-plugins.org/schemas/{version}/{filename[:-5]}.schema.json"
+                if (not isinstance(config, dict) or config.get("$schema") != expected
+                        or set(config) != {"$schema", field} or not isinstance(config.get(field), dict)):
+                    add(kind, path, "disabled_invalid_configuration", reason="Fixed component is unreadable, has invalid top-level fields, or does not match the manifest version.")
+                    continue
+                schema = _portable_schema("mcp" if kind == "mcpServers" else "hooks", version)
+                validator = Draft202012Validator({"$ref": "#/$defs/" + definition, "$defs": schema["$defs"]}, registry=Registry())
+                for name, value in list(config[field].items())[:100]:
+                    if kind == "hooks":
+                        if name not in {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} or not isinstance(value, list) or not value:
+                            add(kind, path, "skipped_invalid_entry", event=str(name)[:100], reason="Unknown event or invalid nonempty handler array.")
+                            continue
+                        entries = value
+                    else:
+                        entries = [value]
+                    if len(entries) > 100:
+                        add(kind, path, "unresolved", reason="Handler inspection budget exceeded.")
+                    for entry in entries[:100]:
+                        fields = {"event" if kind == "hooks" else "name": str(name)[:128]}
+                        if not validator.is_valid(entry):
+                            add(kind, path, "skipped_invalid_entry", reason="Entry does not satisfy the declared version's local schema.", **fields)
+                            continue
+                        if kind == "mcpServers":
+                            reason, target = _portable_server_reason(entry, root, paths)
+                        else:
+                            target, reason = _portable_executable(entry.get("command"), root, paths)
+                        if target and not owned(target, root):
+                            reason = "executable_belongs_to_another_plugin_or_archive"
+                        if target:
+                            fields["executable_target"] = target
+                        if kind == "mcpServers":
+                            fields["transport"] = entry["type"]
+                        add(kind, path, "skipped_invalid_entry" if reason else "observed", reason=reason, **fields)
+                if len(config[field]) > 100:
+                    add(kind, path, "unresolved", reason="Component entry inspection budget exceeded.")
+
+        # OpenAI extension precedence does not modify the canonical portable components.
+        overlay = prefix + ".codex-plugin/plugin.json"
+        extensions = data.get("extensions", {})
+        inline = extensions.get("com.openai") if isinstance(extensions, dict) else None
+        if portable and isinstance(inline, dict):
+            settings, source = inline, manifest + "#/extensions/com.openai"
+            overlay_state = "superseded" if overlay in paths else "absent"
+        elif overlay in paths:
+            settings, source = parsed(overlay), overlay
+            overlay_state = "selected" if isinstance(settings, dict) else "unresolved"
+        else:
+            settings, source, overlay_state = {}, None, "absent"
+        plugin["openai"] = {"settings_source": source, "overlay_state": overlay_state,
+                            "portable_components_canonical": portable, "runtime_verified": False,
+                            "hook_trust": "requires_host_review_not_established_by_installation"}
+        if settings is None:
+            add("openai_settings", overlay, "unresolved", reason="Selected compatibility settings were not parsed.")
+            continue
+        if not portable and overlay == manifest:
+            settings, source = data, manifest
+            plugin["openai"].update(settings_source=source, overlay_state="selected")
+        if settings is not None:
+            # OpenAI-native hooks override their default location, unlike Claude's merge.
+            declared = settings.get("hooks", "./hooks/hooks.json")
+            choices = declared if isinstance(declared, list) else [declared]
+            plugin["openai"]["hook_discovery"] = "replace_default" if "hooks" in settings else "default"
+            if len(choices) > 100:
+                add("openai_hooks", manifest, "unresolved", reason="Hook declaration inspection budget exceeded.")
+            for choice in choices[:100]:
+                if isinstance(choice, dict):
+                    native_hook(source.split("#", 1)[0], choice, "inline")
+                    continue
+                path = resolve(root, choice)
+                if path not in paths and "hooks" not in settings:
+                    continue
+                if not path or parsed(path) is None:
+                    add("openai_hooks", manifest, "unresolved", reason="Declared hook path is unsafe, missing, foreign-owned or unreadable.")
+                else:
+                    native_hook(path, configs[path], "manifest" if "hooks" in settings else "default")
+            onboarding = settings.get("onboardingSkill")
+            if onboarding is not None:
+                path = resolve(root, onboarding)
+                valid = path in texts and PurePosixPath(path).name == "SKILL.md" if path else False
+                add("onboarding_skill", path if valid else manifest, "observed" if valid else "unresolved",
+                    reason="Setup invocation is user/host controlled, not observed by a static scan.")
+                if valid:
+                    instructions.add(path)
+    if selected:
+        report["analysis_status"] = "partial" if partial else "observed"
+        report["status"] = "partial" if partial or report["omitted_components"] else "observed"
+    return report, configuration_roots, sorted(instructions)
 
 
 # Claude Code component discovery profile, reviewed 2026-11-27 against:
@@ -563,6 +884,7 @@ def plugin_anatomy(records, texts, configs, packages, target_runtime="auto", fil
                                     continue
                                 for handler in bounded(group["hooks"], "hook handlers"):
                                     handler_type = handler.get("type") if isinstance(handler, dict) else None
+                                    handler_type = handler_type if isinstance(handler_type, str) else None
                                     add(kind, source, "observed" if handler_type in {"command", "http", "mcp_tool", "prompt", "agent"} else "unresolved", discovery=discovery, name=str(event)[:100],
                                         activation="Lifecycle event: " + str(event)[:100],
                                         handler_type=handler_type if handler_type in {"command", "http", "mcp_tool", "prompt", "agent"} else "unknown",

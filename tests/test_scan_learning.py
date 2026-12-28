@@ -26,6 +26,11 @@ def event(number=1):
 @pytest.fixture
 def learning(tmp_path, monkeypatch):
     monkeypatch.setenv("INJECTICIDE_RESEARCH_LLM_ENABLED", "1")
+    # The mocked transport still passes the production endpoint/model validator.
+    # Pin these fixture inputs instead of inheriting a runner's intentionally
+    # disabled endpoint or an operator's real local-model configuration.
+    monkeypatch.setenv("INJECTICIDE_LOCAL_LLM_URL", "http://127.0.0.1:11434")
+    monkeypatch.setenv("INJECTICIDE_LOCAL_MODEL", "qwen3.5:2b")
     config = tmp_path / "sources.json"
     config.write_text(json.dumps({"sources": [{"id": "test", "ecosystem": "test",
         "seeds": [URL], "scopes": [URL]}]}))

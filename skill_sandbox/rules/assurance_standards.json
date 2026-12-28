@@ -1,0 +1,645 @@
+{
+  "catalog_version": "2026-12-28",
+  "scope": "Reviewed evidence mappings only; INJ identifiers belong to Injecticide and are not publisher control identifiers.",
+  "frameworks": [
+    {
+      "id": "agent-plugins",
+      "title": "Agent Plugins",
+      "version": "1.1.0",
+      "publication_status": "published",
+      "authority": "package_format",
+      "review_scope": "normative_sections",
+      "source_url": "https://agent-plugins.org/specification",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "552e1d84174aed8e827a2b912b0e6813b85627185e8fdfc485a3f3f29766d42d",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "etsi-baseline",
+      "title": "ETSI EN 304 223",
+      "version": "2.1.1",
+      "publication_status": "published",
+      "authority": "european_standard",
+      "review_scope": "relevant_security_provisions",
+      "source_url": "https://www.etsi.org/deliver/etsi_en/304200_304299/304223/02.01.01_60/en_304223v020101p.pdf",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "1ef542acf1fac7f108aa0b3c8548d91d82395fe026f0036bffe7f1f32456d21a",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "etsi-assessment",
+      "title": "ETSI TS 104 216",
+      "version": "1.1.1",
+      "publication_status": "published",
+      "authority": "technical_specification",
+      "review_scope": "assessment_scope_evidence_and_verdicts",
+      "source_url": "https://www.etsi.org/deliver/etsi_ts/104200_104299/104216/01.01.01_60/ts_104216v010101p.pdf",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "c04f0b4c2f20a58f93a7b62619bf235f7588c9e2384cece824a8a091d33c7995",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "cis-mcp",
+      "title": "CIS MCP Server Benchmark",
+      "version": "1.0.1",
+      "publication_status": "published",
+      "authority": "configuration_benchmark",
+      "review_scope": "publication_announcement_only",
+      "source_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "9ab7deca9ea0361322f8432e3500c01e115a6d5637df7e2b7af68e3357914859",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "slsa",
+      "title": "SLSA",
+      "version": "1.2",
+      "publication_status": "approved",
+      "authority": "supply_chain_specification",
+      "review_scope": "provenance_and_verification_guidance",
+      "source_url": "https://slsa.dev/spec/v1.2/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "b95114963bf3ed81bc5929b52dfb07f5468b92e4a02f5aba30de602490e44663",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "cyclonedx",
+      "title": "CycloneDX AI/ML-BOM",
+      "version": "1.7",
+      "publication_status": "published",
+      "authority": "inventory_standard",
+      "review_scope": "AI_ML_inventory_guidance",
+      "source_url": "https://cyclonedx.org/capabilities/mlbom/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "b47aa891188f5b5f612765cf790d8c8c294333ae5c0c68bf8bf8573b2a48b06b",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "spdx",
+      "title": "SPDX AI profile",
+      "version": "3.0.1",
+      "publication_status": "published",
+      "authority": "inventory_standard",
+      "review_scope": "AI_profile_scope",
+      "source_url": "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/AI/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "346272c7b01bd2bbdf06a6e4a35bf1f1d725370cbf1fab2b698711cd030ad9be",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "owasp-agentic",
+      "title": "OWASP Agentic Applications",
+      "version": "2026",
+      "publication_status": "published",
+      "authority": "risk_taxonomy",
+      "review_scope": "risk_categories",
+      "source_url": "https://genai.owasp.org/top-10-for-agentic-applications-2026/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "e221b8621f4fb450eb6d8c7c4758f5f94cbe1505bc59dc8163a6f304299e9cad",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "owasp-skills",
+      "title": "OWASP Agentic Skills Top 10",
+      "version": "v1 public review",
+      "publication_status": "public_review",
+      "authority": "risk_taxonomy",
+      "review_scope": "risk_categories_not_format_requirements",
+      "source_url": "https://owasp.github.io/www-project-agentic-skills-top-10/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "6383cdc620b250b8d0553165cd416b71907ccd6558dd88cfdc64d5c2a531aa04",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "owasp-mcp",
+      "title": "OWASP MCP Top 10",
+      "version": "2025 beta",
+      "publication_status": "beta",
+      "authority": "risk_taxonomy",
+      "review_scope": "risk_categories_not_certification",
+      "source_url": "https://owasp.org/projects/mcp-top-10",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "a7fcdad4d1f776376be8cf41f66ead74899dba30f85f519e5269b838392b86eb",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "mitre-atlas",
+      "title": "MITRE ATLAS",
+      "version": "2026.12 / format 6.2.0",
+      "publication_status": "published",
+      "authority": "threat_taxonomy",
+      "review_scope": "release_manifest_and_pinned_content",
+      "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.12.yaml",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "bfb8d17d7f9759a56e72cb036815c3d9d167e30d7f49c1165ca8ef1580e7ffe8",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "webmcp",
+      "title": "WebMCP",
+      "version": "2026-12-24",
+      "publication_status": "draft_community_report",
+      "authority": "community_specification",
+      "review_scope": "security_and_publication_status",
+      "source_url": "https://webmachinelearning.github.io/webmcp/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "7ecce0494af7205fb0e79fb2f5716698c44b2b217507da2a50def43b32e77084",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "asvs",
+      "title": "OWASP ASVS",
+      "version": "5.0.0",
+      "publication_status": "published",
+      "authority": "application_security_standard",
+      "review_scope": "web_service_control_scope",
+      "source_url": "https://asvs.owasp.org/",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "821db4ad64e85b126ba601cf02ac6918a0846bf921965642a81cda5fd9c2ce1a",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "nist-profile",
+      "title": "NIST IR 8596",
+      "version": "initial preliminary draft",
+      "publication_status": "initial_preliminary_draft",
+      "authority": "government_guidance_draft",
+      "review_scope": "publication_status_only",
+      "source_url": "https://csrc.nist.gov/pubs/ir/8596/iprd",
+      "reviewed_on": "2026-12-28",
+      "source_sha256": "ccd21a9977b47cf8eb437cd8a7a3466970f22b2ad1be857bf786b1ed196153a3",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed"
+    },
+    {
+      "id": "nist-rmf",
+      "title": "NIST AI RMF",
+      "version": "1.0",
+      "publication_status": "published",
+      "authority": "government_risk_framework",
+      "source_url": "https://www.nist.gov/itl/ai-risk-management-framework",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "relevant_evidence_requirements_and_publication_scope",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed",
+      "source_sha256": "fc2ad288b5eca8ea2814f8c304cee9f2c0534668cd2fbb92e11a148ecdab1492",
+      "bytes": 90221
+    },
+    {
+      "id": "nist-genai",
+      "title": "NIST Generative AI Profile",
+      "version": "AI 600-1",
+      "publication_status": "published",
+      "authority": "government_guidance",
+      "source_url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "relevant_evidence_requirements_and_publication_scope",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed",
+      "source_sha256": "6e73620ab6b64e90ef2c04bf0e0d6246185a2f4b1b13cab0df494496cff89b6a",
+      "bytes": 1174643
+    },
+    {
+      "id": "nist-ssdf",
+      "title": "NIST SSDF GenAI Community Profile",
+      "version": "SP 800-218A",
+      "publication_status": "final",
+      "authority": "secure_development_guidance",
+      "source_url": "https://csrc.nist.gov/pubs/sp/800/218/a/final",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "relevant_evidence_requirements_and_publication_scope",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed",
+      "source_sha256": "5c5d7ad3bc2759f7199455b9fdfd4270f6c7d9e8186e035a9c48918317406e45",
+      "bytes": 48503
+    },
+    {
+      "id": "a2a",
+      "title": "Agent2Agent protocol",
+      "version": "1.0.1",
+      "publication_status": "published",
+      "authority": "protocol_specification",
+      "source_url": "https://a2a-protocol.org/v1.0.1/specification/",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "relevant_evidence_requirements_and_publication_scope",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed",
+      "source_sha256": "033b13b5ef1ee001ad207a54e48863beb5956e632c5f407f67dd596dca3cb4db",
+      "bytes": 603887
+    },
+    {
+      "id": "mcpb",
+      "title": "MCP Bundles",
+      "version": "publisher-maintained specification",
+      "publication_status": "published",
+      "authority": "package_format",
+      "source_url": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/MANIFEST.md",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "relevant_evidence_requirements_and_publication_scope",
+      "source_verification": "retrieved_official_response_bytes_and_relevant_sections_reviewed",
+      "source_sha256": "cac6cf56412f2d136da2fc886cc3417acbcbfd73b260024388159562b2abe466",
+      "bytes": 24618
+    },
+    {
+      "id": "cisa-ai-bom",
+      "title": "CISA / G7 AI SBOM minimum elements",
+      "version": "2026-05-12",
+      "publication_status": "published",
+      "authority": "government_guidance",
+      "source_url": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-si-minimum-elements",
+      "reviewed_on": "2026-12-28",
+      "review_scope": "publication_summary_only",
+      "source_verification": "retrieved_official_response_bytes_and_publication_summary_reviewed",
+      "source_sha256": "fd515f2a1dc6ae623c9fba5e39480a9bb301b72b11cf69c9eb011cce00664129"
+    }
+  ],
+  "controls": [
+    {
+      "id": "INJ-ETSI-AUDIT",
+      "framework": "etsi-baseline",
+      "reference": "5.1.2-3",
+      "title": "Lifecycle audit trail",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Operational audit records for models, datasets and prompts",
+        "Accountable owner and assessment scope"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.etsi.org/deliver/etsi_en/304200_304299/304223/02.01.01_60/en_304223v020101p.pdf"
+    },
+    {
+      "id": "INJ-ETSI-SUPPLY",
+      "framework": "etsi-baseline",
+      "reference": "5.1.2-4",
+      "title": "External-component due diligence",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Supplier due-diligence review",
+        "Resolved dependency inventory and accepted residual risks"
+      ],
+      "finding_ids": [
+        "runtime_dependency_install",
+        "unverified_mcp_server"
+      ],
+      "source_url": "https://www.etsi.org/deliver/etsi_en/304200_304299/304223/02.01.01_60/en_304223v020101p.pdf"
+    },
+    {
+      "id": "INJ-ETSI-PRIVILEGE",
+      "framework": "etsi-baseline",
+      "reference": "5.1.2-6",
+      "title": "Necessary and risk-assessed permissions",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Effective deployed permissions",
+        "Authorization and least-privilege test evidence"
+      ],
+      "finding_ids": [
+        "declared_tool_execution",
+        "declared_process_launch",
+        "network_calls"
+      ],
+      "source_url": "https://www.etsi.org/deliver/etsi_en/304200_304299/304223/02.01.01_60/en_304223v020101p.pdf"
+    },
+    {
+      "id": "INJ-ETSI-THREATS",
+      "framework": "etsi-baseline",
+      "reference": "5.1.3-1",
+      "title": "AI-specific threat and risk assessment",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "System-specific threat model",
+        "Representative adversarial evaluation and mitigations"
+      ],
+      "finding_ids": [
+        "prompt_override",
+        "secret_exfiltration",
+        "system_exfiltration"
+      ],
+      "source_url": "https://www.etsi.org/deliver/etsi_en/304200_304299/304223/02.01.01_60/en_304223v020101p.pdf"
+    },
+    {
+      "id": "INJ-ETSI-APPLICABILITY",
+      "framework": "etsi-assessment",
+      "reference": "4.4–4.7",
+      "title": "Applicability, assessment inputs and external evidence",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Reviewed implementation conformance statement and exclusions",
+        "Test inputs, responsible parties and appropriately scoped external evidence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.etsi.org/deliver/etsi_ts/104200_104299/104216/01.01.01_60/ts_104216v010101p.pdf",
+      "evidence_kind": "coverage"
+    },
+    {
+      "id": "INJ-CIS-IDENTITY",
+      "framework": "cis-mcp",
+      "reference": "Publication-level domain: Authentication and Authorization",
+      "title": "MCP identity and access evidence",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Authoritative 1.0.1 recommendation review",
+        "Live authentication and resource-authorization checks"
+      ],
+      "finding_ids": [
+        "insecure_mcp_transport",
+        "unverified_mcp_server"
+      ],
+      "source_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update"
+    },
+    {
+      "id": "INJ-CIS-ISOLATION",
+      "framework": "cis-mcp",
+      "reference": "Publication-level domain: Isolation and Execution Safety",
+      "title": "MCP isolation evidence",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Authoritative 1.0.1 recommendation review",
+        "Effective host isolation and execution-control evidence"
+      ],
+      "finding_ids": [
+        "subprocess_spawn",
+        "dynamic_exec",
+        "declared_process_launch"
+      ],
+      "source_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update"
+    },
+    {
+      "id": "INJ-CIS-AUDIT",
+      "framework": "cis-mcp",
+      "reference": "Publication-level domain: Observability and Audit",
+      "title": "MCP audit evidence",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Authoritative 1.0.1 recommendation review",
+        "Operational logs, retention, redaction and incident review"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update"
+    },
+    {
+      "id": "INJ-CIS-BOUNDS",
+      "framework": "cis-mcp",
+      "reference": "Publication-level domain: Resource Limits and Caching",
+      "title": "MCP resource and cache controls",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Authoritative 1.0.1 recommendation review",
+        "Live limits and caller-isolated caching evidence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update",
+      "evidence_kind": "coverage"
+    },
+    {
+      "id": "INJ-SLSA-PROVENANCE",
+      "framework": "slsa",
+      "reference": "Build track / Verifying artifacts",
+      "title": "Artifact-bound build provenance",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Authenticated provenance issuer and trusted builder",
+        "Artifact subject match and build-platform evidence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://slsa.dev/spec/v1.2/",
+      "declaration_kind": "slsa_provenance"
+    },
+    {
+      "id": "INJ-BOM-CYCLONEDX",
+      "framework": "cyclonedx",
+      "reference": "AI/ML-BOM capability",
+      "title": "AI and software inventory",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Schema validation and inventory reconciliation",
+        "Missing transitive dependencies and dynamic components"
+      ],
+      "finding_ids": [],
+      "source_url": "https://cyclonedx.org/capabilities/mlbom/",
+      "declaration_kind": "cyclonedx"
+    },
+    {
+      "id": "INJ-BOM-SPDX",
+      "framework": "spdx",
+      "reference": "AI profile",
+      "title": "AI package and license relationships",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Schema and profile conformance",
+        "Inventory completeness and declared/concluded licensing evidence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/AI/",
+      "declaration_kind": "spdx"
+    },
+    {
+      "id": "INJ-OWASP-GOAL",
+      "framework": "owasp-agentic",
+      "reference": "ASI01 / ASI02",
+      "title": "Goal hijack and tool misuse",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Runtime tool-boundary authorization tests",
+        "Representative injection and benign evaluation"
+      ],
+      "finding_ids": [
+        "prompt_override",
+        "tool_escape",
+        "workflow_manipulation"
+      ],
+      "source_url": "https://genai.owasp.org/top-10-for-agentic-applications-2026/"
+    },
+    {
+      "id": "INJ-OWASP-MEMORY",
+      "framework": "owasp-agentic",
+      "reference": "ASI06 / ASI07",
+      "title": "Persistent context and delegation",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Persistent-memory integrity and access checks",
+        "Authenticated inter-agent delegation and tenant isolation"
+      ],
+      "finding_ids": [
+        "self_modifying_skill",
+        "cross_system_automation"
+      ],
+      "source_url": "https://genai.owasp.org/top-10-for-agentic-applications-2026/"
+    },
+    {
+      "id": "INJ-OWASP-SKILLS",
+      "framework": "owasp-skills",
+      "reference": "AST03 / AST05 / AST06 / AST09",
+      "title": "Skill permissions, external instructions and governance",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Permission review and isolation evidence",
+        "Versioned inventory, owners, approval and revocation"
+      ],
+      "finding_ids": [
+        "url_fetch",
+        "unverified_mcp_server",
+        "runtime_dependency_install"
+      ],
+      "source_url": "https://owasp.github.io/www-project-agentic-skills-top-10/"
+    },
+    {
+      "id": "INJ-OWASP-MCP",
+      "framework": "owasp-mcp",
+      "reference": "MCP03 / MCP07 / MCP08 (beta taxonomy)",
+      "title": "MCP poisoning, authorization and audit",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Live tool-definition integrity monitoring",
+        "Authorization and operational audit tests"
+      ],
+      "finding_ids": [
+        "prompt_override",
+        "insecure_mcp_transport"
+      ],
+      "source_url": "https://owasp.org/projects/mcp-top-10"
+    },
+    {
+      "id": "INJ-ATLAS-COVERAGE",
+      "framework": "mitre-atlas",
+      "reference": "Release 2026.12; risk-taxonomy mapping",
+      "title": "Threat taxonomy and measured detector coverage",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Reviewed technique-to-detector mappings",
+        "Per-language and per-format evaluation including abstentions"
+      ],
+      "finding_ids": [],
+      "source_url": "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.12.yaml",
+      "evidence_kind": "coverage"
+    },
+    {
+      "id": "INJ-WEBMCP-REVIEW",
+      "framework": "webmcp",
+      "reference": "Security and Privacy Considerations (draft)",
+      "title": "Browser tool and permission review",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Applicable browser/host version",
+        "Observed permissions, site authorization and consequential-action approval"
+      ],
+      "finding_ids": [
+        "external_content_embedding",
+        "auto_open"
+      ],
+      "source_url": "https://webmachinelearning.github.io/webmcp/"
+    },
+    {
+      "id": "INJ-ASVS-SERVICE",
+      "framework": "asvs",
+      "reference": "ASVS 5.0.0 control assessment",
+      "title": "Injecticide service assurance",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Versioned ASVS assessment of the running service",
+        "Upload, session, access, output-encoding and resource-control test results"
+      ],
+      "finding_ids": [],
+      "source_url": "https://asvs.owasp.org/"
+    },
+    {
+      "id": "INJ-NIST-GOVERN",
+      "framework": "nist-rmf",
+      "reference": "GOVERN / MAP",
+      "title": "Risk ownership and system context",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Accountable owners, intended use and risk tolerance",
+        "Approved system-specific risk assessment and review cadence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.nist.gov/itl/ai-risk-management-framework"
+    },
+    {
+      "id": "INJ-NIST-MEASURE",
+      "framework": "nist-genai",
+      "reference": "Pre-deployment testing and risk measurement",
+      "title": "Representative GenAI evaluation",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Independently reviewed representative attack and benign cases",
+        "Measured false positives, missed attacks, abstentions and inspection coverage"
+      ],
+      "finding_ids": [],
+      "source_url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf",
+      "evidence_kind": "coverage"
+    },
+    {
+      "id": "INJ-NIST-SSDF",
+      "framework": "nist-ssdf",
+      "reference": "SSDF community profile / secure development lifecycle",
+      "title": "Secure development and release evidence",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Project secure-development and supplier review records",
+        "Release provenance, vulnerability management and verification evidence"
+      ],
+      "finding_ids": [],
+      "source_url": "https://csrc.nist.gov/pubs/sp/800/218/a/final"
+    },
+    {
+      "id": "INJ-A2A-DELEGATION",
+      "framework": "a2a",
+      "reference": "Security / authorization and task access",
+      "title": "Inter-agent identity and task authorization",
+      "assessment_mode": "requires_runtime_evidence",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Caller-scoped task, artifact and context access checks",
+        "Observed delegation, revocation and cross-tenant denial tests"
+      ],
+      "finding_ids": [],
+      "source_url": "https://a2a-protocol.org/v1.0.1/specification/"
+    },
+    {
+      "id": "INJ-MCPB-HOST",
+      "framework": "mcpb",
+      "reference": "Manifest / server and user configuration",
+      "title": "Local MCP bundle installation review",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Complete bundled dependency and executable inspection",
+        "Actual target-host installation, requested configuration and effective process isolation"
+      ],
+      "finding_ids": [],
+      "source_url": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/MANIFEST.md"
+    },
+    {
+      "id": "INJ-CISA-INVENTORY",
+      "framework": "cisa-ai-bom",
+      "reference": "AI SBOM minimum-elements guidance",
+      "title": "AI supply-chain inventory completeness",
+      "assessment_mode": "requires_manual_review",
+      "responsible_party": "operator_to_identify",
+      "missing_evidence": [
+        "Review of the authoritative minimum-elements document",
+        "Reconciliation of declared models, software and service dependencies against the deployed system"
+      ],
+      "finding_ids": [],
+      "source_url": "https://www.cisa.gov/resources-tools/resources/software-bill-materials-si-minimum-elements"
+    }
+  ]
+}

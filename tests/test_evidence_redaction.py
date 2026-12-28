@@ -113,6 +113,19 @@ def test_scanner_engine_identity_is_stable_and_independent_of_uploaded_text():
     first = scanner_metadata()
     release = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
     assert first["scanner_version"] == release["project"]["version"]
-    assert first["adapter_version"] == "2026-11-27"
+    assert first["adapter_version"] == "2026-12-28"
     assert len(first["engine_source_sha256"]) == 64
     assert first["engine_source_sha256"] == scanner_metadata()["engine_source_sha256"]
+
+
+def test_redaction_is_idempotent_for_credentialed_urls_and_preserves_origins():
+    secret = "SYNTHETIC_PRIVATE_URL_SECRET_12345"
+    source = f"https://user:{secret}@example.test/endpoint?api_key={secret}&mode=read"
+    report = {"url": source}
+    redact_result(report, {"fixture.txt": source})
+    first = copy.deepcopy(report)
+    redact_result(report, {"fixture.txt": source})
+    assert report == first
+    assert "example.test/endpoint" in report["url"]
+    assert "mode=read" in report["url"]
+    assert secret not in json.dumps(report)

@@ -1,1 +1,7 @@
 /working/
+/.git/
+/.codex/
+/.claude/
+/Claude outputs/
+**/__pycache__/
+**/*.pyc

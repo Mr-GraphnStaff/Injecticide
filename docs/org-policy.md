@@ -1,5 +1,28 @@
 # Organisation AI policy (`injecticide-org-policy/v1`)
 
+## Extension and missing-evidence requirements (0.20.0)
+
+Three additional condition types consume the separate `extension_security`
+assessment. They never assert that a host granted a declared permission.
+
+| Condition | Values | Meaning |
+| --- | --- | --- |
+| `extension_permission` | `camera`, `microphone`, `geolocation`, `clipboardWrite`, `localNetwork`, `loopbackNetwork` (one or a list) | A supplied extension declaration requests one of these permissions. |
+| `extension_surface` | `mcp_app`, `openai_extension`, `remote_skill`, `artifact`, `webmcp` (one or a list) | A supported declaration or literal surface observation is present. An HTML artifact candidate has unknown vendor and runtime. |
+| `required_evidence` | `host_permissions`, `host_csp`, `remote_skill_integrity`, `remote_skill_approval`, `artifact_runtime`, `publisher_identity`, `mcp_authorization` (one or a list) | The named evidence is missing or unverified. Use `block`, `require_approval` or `warn`; an `allow` rule cannot use missing evidence as an exemption. |
+
+Combine conditions using `all`/`any`. For example,
+`{"all":[{"extension_surface":"remote_skill"},{"required_evidence":"remote_skill_integrity"}]}`
+requires missing integrity evidence only when a remote-skill surface is observed.
+Unresolved extension inputs are retained as unknown. A mandatory unresolved
+condition requires approval and cannot grant an allowance. Existing condition
+semantics are preserved. The scan form includes buttons for device/network
+restrictions and captured-skill integrity; review their policy text before use.
+
+Static capture integrity means that supplied resource bytes match the supplied
+manifest. It does not authenticate the publisher, establish remote approval, or
+authorize future versions. No host or remote server is queried by these checks.
+
 An organisation AI policy lets a scan answer a second question next to the
 scanner's own verdict: *what do our rules say about this skill?* You write the
 policy once, as JSON, and supply it with each scan. Injecticide checks it,
@@ -7,8 +30,10 @@ evaluates it against the finished scan result and reports the outcome in
 `result["policy_evaluation"]`.
 
 - The policy is optional. Without one, `policy_evaluation.status` is `none`.
-- An invalid policy never fails the scan. The scan completes and
-  `policy_evaluation.status` is `invalid`, with errors that say what to fix.
+- Direct Python/sandbox evaluation retains scanner evidence and reports
+  `policy_evaluation.status: invalid` for a rejected policy. The web form
+  validates before upload; direct web API requests with invalid policies return
+  HTTP 422 before package analysis. Errors explain what to fix.
 - The policy result sits **beside** the scanner verdict. It never removes,
   hides or downgrades scanner evidence. The separate organization-policy-applied
   report accounts for company exceptions, approval requirements and full stops.

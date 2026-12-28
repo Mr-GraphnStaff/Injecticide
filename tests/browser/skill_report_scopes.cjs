@@ -34,7 +34,7 @@ const playwrightCandidates = [process.env.INJECTICIDE_PLAYWRIGHT_MODULE,
 const playwrightModule = playwrightCandidates.find(folder => fs.existsSync(path.join(folder, 'package.json')));
 if (!playwrightModule) throw new Error('Set INJECTICIDE_PLAYWRIGHT_MODULE to an existing local Playwright package.');
 const {chromium} = require(playwrightModule);
-const source=fs.readFileSync(path.join(root,'webapp/static/app.js'),'utf8').replace('ReactDOM.render(<Root />,','ReactDOM.render(<App />,');
+const source=fs.readFileSync(path.join(root,'webapp/static/components/PackageEditor.jsx'),'utf8')+'\n'+fs.readFileSync(path.join(root,'webapp/static/app.js'),'utf8').replace('ReactDOM.render(<Root />,','ReactDOM.render(<App />,');
 const hostile='<img src=x onerror="window.scopeLabelExecuted=true">';
 const metric={characters:1200,utf8_bytes:1250,estimated_tokens:300};
 const footprint={skills:[{path:'fixture/SKILL.md',metadata_discovery:{characters:120,utf8_bytes:120,estimated_tokens:30},main_instructions:metric,directly_referenced_text:{characters:2400,utf8_bytes:5000,estimated_tokens:null},packaged_supporting_text:metric,scenario_scope:'OPTIONAL_REFERENCE_SCENARIO_ONLY',guidance:['ACTUAL_RUN_TOKEN_USAGE_UNKNOWN']}],extracted_text_total:{characters:4800,utf8_bytes:6500,estimated_tokens:null},largest_text_files:[{path:'fixture/references/note.md',characters:2400,utf8_bytes:5000}],limitations:['NON_ASCII_PROXY_NOT_AVAILABLE','Repeated model/tool calls are unmeasured.'],limits:[]};
@@ -169,7 +169,8 @@ const server=http.createServer((req,res)=>{
         const planDownload=page.waitForEvent('download');
         await page.getByRole('button',{name:'Export improvement plan (.md)',exact:true}).click();
         const plan=await planDownload;
-        assert.match(plan.suggestedFilename(),/^scoped-fixture-injecticide-0\.11\.0-fixture-\d{8}-\d{4}-improvement-plan\.md$/);
+        assert.match(plan.suggestedFilename(),/^scoped-fixture-injecticide-0\.11\.0-fixtu-\d{8}-\d{4}-improvement-plan\.md$/);
+        assert.ok(plan.suggestedFilename().length<=80,'export filename follows the bounded filename contract');
         const planMarkdown=fs.readFileSync(await plan.path(),'utf8');
         for(const marker of ['PLAN_CONFIRMED_FAILURE','PLAN_CORRECT_MEASURED_FORMAT','PLAN_RESCAN_CORRECTION','PLAN_CONTEXTUAL_REVIEW','PLAN_REVIEW_NOT_PROVEN_MALICIOUS','PLAN_PRESERVE_LEGITIMATE_CONTROLS','PLAN_ADVISORY_ONLY','PLAN_OPTIONAL_LOADING','PLAN_UNKNOWN_RUNTIME','PLAN_OBTAIN_AUTHORIZED_EVIDENCE','PLAN_RUNTIME_SEPARATE','fixture/SKILL.md','https://agentskills.io/specification','a'.repeat(64),'STATIC_PLAN_ONLY_NO_RUNTIME_OR_COMPLIANCE_CERTIFICATION','ORDER_OF_WORK_NOT_QUANTIFIED_RISK'])assert.ok(planMarkdown.includes(marker),`plan export retains ${marker}`);
         assert.ok(planMarkdown.indexOf('PLAN_CONFIRMED_FAILURE')<planMarkdown.indexOf('PLAN_UNKNOWN_RUNTIME'),'required correction precedes unknown runtime evidence');
@@ -184,7 +185,8 @@ const server=http.createServer((req,res)=>{
             await policyButton.click();
             const download=await pending;
             assert.equal(await download.failure(),null);
-            assert.match(download.suggestedFilename(),/^scoped-fixture-injecticide-0\.11\.0-fixture-\d{8}-\d{4}-report-organization-policy\.md$/);
+            assert.match(download.suggestedFilename(),/^scoped-fixture-injecticide-0\.11\.0-fixtu-\d{8}-\d{4}-report-organization\.md$/);
+            assert.ok(download.suggestedFilename().length<=80,'policy filename follows the bounded filename contract');
             const saved=path.join(output,'downloads',policyMode+'-'+download.suggestedFilename());
             await download.saveAs(saved);
             const raw=fs.readFileSync(saved,'utf8');

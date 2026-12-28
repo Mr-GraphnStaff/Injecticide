@@ -15,10 +15,15 @@ import requests
 
 CATALOG = Path(__file__).resolve().parents[1] / "skill_sandbox/rules/standards_sources.json"
 MAX_SOURCE_BYTES = 2 * 1024 * 1024
-MAX_SOURCES = 40
+MAX_SOURCES = 64
 HOSTS = {"agentskills.io", "learn.chatgpt.com", "code.claude.com", "peps.python.org",
          "docs.astral.sh", "owasp.org", "owasp.github.io", "pipx.pypa.io",
-         "docs.npmjs.com", "docs.deno.com", "bun.sh", "docs.python.org", "raw.githubusercontent.com"}
+         "docs.npmjs.com", "docs.deno.com", "bun.sh", "docs.python.org", "raw.githubusercontent.com",
+         "agent-plugins.org", "developers.openai.com", "platform.claude.com", "support.claude.com",
+         "modelcontextprotocol.io", "www.etsi.org", "etsi.org", "www.cisecurity.org", "slsa.dev",
+         "cyclonedx.org", "spdx.github.io", "webmachinelearning.github.io", "asvs.owasp.org",
+         "csrc.nist.gov", "nvlpubs.nist.gov", "a2a-protocol.org", "www.cisa.gov",
+         "content.govdelivery.com", "www.nist.gov"}
 
 
 def check_sources(catalog=None, session=None):

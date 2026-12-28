@@ -146,6 +146,7 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
               "fallback_reason": None if active else ("Policy rejected entirely; scanner defaults retained." if evaluation["status"] == "invalid"
                                                      else "No organization policy supplied; scanner defaults retained."),
               "errors": list(evaluation.get("errors") or []), "warnings": [],
+              "unverified_requirements": [],
               "limits": ["Policy authority and approvers are declared, not verified.",
                          "Exception targets require finding evidence; path-only package signals cannot waive unrelated findings."]}
     report["technical_verdict"]["finding_disposition"] = technical_default
@@ -168,6 +169,14 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
     if active:
         for rule in policy["rules"]:
             hit, evidence, _ = evaluate(rule["when"], facts)
+            state = facts.condition_state(rule["when"])
+            if state == "unknown":
+                add("unverified_requirements", {"rule_id": rule["id"], "reason": "Required extension assessment is unavailable or incomplete.",
+                                               "effect": "require_approval" if rule["enforcement"] == "mandatory" else "warn"})
+                if rule["enforcement"] == "mandatory":
+                    mandatory.append(dict(rule, effect="require_approval"))
+                    report["deciding_rules"].append({"id": rule["id"], "effect": "require_approval", "reason": "evidence_unknown"})
+                continue
             if not hit and rule["effect"] == "allow":
                 add("exceptions_not_applied", {"rule_id": rule["id"], "path": None, "finding_id": None,
                     "rationale": rule.get("rationale"), "approver": rule.get("approver"), "expires": rule.get("expires"),

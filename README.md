@@ -21,6 +21,12 @@ Injecticide is a prompt and skill-injection stress-testing toolkit for assessing
 - **Rate Limiting**: Respect API limits with configurable rate limiting
 - **Configuration Management**: YAML/JSON configuration files for reproducible testing
 - **Web UI and Skill Sandbox**: Browser-based test runner and archive-safe skill scanning
+- **Versioned plugin and extension assessment**: Agent Plugins 1.0/1.1,
+  supported MCP Apps permission declarations, offline captured skills, explicit
+  organization-policy requirements, and source-cited standards evidence review.
+  Export measured file inventories as CycloneDX 1.7. See the
+  [December standards refresh](docs/standards-refresh-2026-12.md) for scope,
+  verification and runtime limits.
 - **Research MCP (0.3.0)**: Recurring approved-source discovery, versioned
   research snapshots and queries for standards and vendor skills/plugins/projects.
   See [setup, tools and coverage limits](research_mcp/README.md). Collected research

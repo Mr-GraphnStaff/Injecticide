@@ -308,10 +308,13 @@ def test_official_validator_and_standards_sources_are_scoped_research(tmp_path):
         assert source["discovery"] is False
         assert source["scopes"] == source["seeds"]
         assert source["evidence_policy"] == "research_only_requires_review_before_enforcement"
-        assert source["publisher_verified_on"] == "2026-10-27"
+        assert source["publisher_verified_on"] == ("2026-12-28" if sid == "mitre-atlas" else "2026-10-27")
         assert source["authority_class"]
     assert all("dist/ATLAS.yaml" not in url and "ATLAS-latest.yaml" not in url
                for url in catalog.sources["mitre-atlas"]["seeds"])
+    assert catalog.sources["mitre-atlas"]["content_version"] == "2026.12"
+    assert catalog.sources["mitre-atlas"]["format_version"] == "6.2.0"
+    assert any("ATLAS-2026.12.yaml" in url for url in catalog.sources["mitre-atlas"]["seeds"])
     assert "not for production" in catalog.sources["validator-agent-skills"]["coverage_note"]
 
 

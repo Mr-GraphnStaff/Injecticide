@@ -110,7 +110,7 @@ class PackageEditorTests(unittest.TestCase):
             self.assertEqual(content, package.read('example/SKILL.md'))
         description_only = content.replace(b'context: fork\n', b'')
         ai = build_package(archive({'example/SKILL.md': description_only}), 'x.zip', [], 'claude-ai', 'zip')
-        self.assertIn('claude_ai_description', [w['code'] for w in ai['validation']['warnings']])
+        self.assertNotIn('claude_ai_description', [w['code'] for w in ai['validation']['warnings']])
         for profile in ('claude-ai', 'claude-api', 'generic-agent-skills'):
             with self.assertRaises(PackageEditError):
                 build_package(original, 'x.zip', [], profile, 'zip')
@@ -241,6 +241,69 @@ class PackageEditorTests(unittest.TestCase):
     def test_non_documented_extension_is_warned_not_silently_certified(self):
         result = build_package(archive(), 'example.zip', [], 'openai-api', 'skill')
         self.assertIn('documented_zip_upload', [item['code'] for item in result['validation']['warnings']])
+
+    def test_claude_code_optional_fields_plain_body_and_name_override(self):
+        cases = [b'Plain skill body without a header.\n', b'---\n---\nPlain skill body.\n',
+                 b'---\nname: Custom Review\nallowed-tools: [Read, Grep]\nmetadata: {labels: [a, b]}\n---\nReview text.\n']
+        for content in cases:
+            with self.subTest(content=content):
+                source = archive({'example/SKILL.md': content})
+                result = build_package(source, 'example.zip', [], 'claude-code', 'zip')
+                self.assertEqual(result['validation']['profile_reviewed_on'], '2026-12-28')
+                with zipfile.ZipFile(io.BytesIO(result['bytes'])) as package:
+                    self.assertEqual(package.read('example/SKILL.md'), content)
+                with self.assertRaises(PackageEditError):
+                    build_package(source, 'example.zip', [], 'generic-agent-skills', 'zip')
+
+    def test_claude_code_listing_limit_is_guidance_not_portable_upload_limit(self):
+        content = b'---\nname: example\ndescription: ' + b'x' * 1600 + b'\n---\nReview.\n'
+        result = build_package(archive({'example/SKILL.md': content}), 'example.zip', [], 'claude-code', 'zip')
+        self.assertIn('claude_code_listing', [row['code'] for row in result['validation']['warnings']])
+        for profile in ('claude-ai', 'claude-api', 'openai-api'):
+            with self.subTest(profile=profile), self.assertRaises(PackageEditError):
+                build_package(archive({'example/SKILL.md': content}), 'example.zip', [], profile, 'zip')
+
+    def test_current_claude_help_description_limit_is_1024(self):
+        for count, accepted in ((1024, True), (1025, False)):
+            content = b'---\nname: example\ndescription: ' + b'x' * count + b'\n---\nReview.\n'
+            source = archive({'example/SKILL.md': content})
+            if accepted:
+                result = build_package(source, 'example.zip', [], 'claude-ai', 'zip')
+                self.assertFalse(result['validation']['errors'])
+            else:
+                with self.assertRaises(PackageEditError) as raised:
+                    build_package(source, 'example.zip', [], 'claude-ai', 'zip')
+                self.assertIn('description', [row['code'] for row in raised.exception.validation['errors']])
+
+    def test_vendor_dependencies_source_conflict_is_exposed_without_rewriting(self):
+        content = SKILL.replace(b'---\n# Example', b'dependencies: python>=3.8\n---\n# Example')
+        result = build_package(archive({'example/SKILL.md': content}), 'example.zip', [], 'claude-ai', 'zip')
+        self.assertIn('vendor_frontmatter_conflict', [row['code'] for row in result['validation']['warnings']])
+        with zipfile.ZipFile(io.BytesIO(result['bytes'])) as package:
+            self.assertEqual(package.read('example/SKILL.md'), content)
+
+    def test_openai_actual_rebuilt_archive_and_file_count_limits(self):
+        source = archive({'example/SKILL.md': SKILL, 'example/data.txt': b'public'})
+        with patch('skill_sandbox.package_editor.OPENAI_MAX_ARCHIVE_BYTES', 100):
+            with self.assertRaises(PackageEditError) as raised:
+                build_package(source, 'example.zip', [], 'openai-api', 'zip')
+            self.assertIn('openai_archive_size', [row['code'] for row in raised.exception.validation['errors']])
+        with patch('skill_sandbox.package_editor.OPENAI_MAX_FILES', 1):
+            with self.assertRaises(PackageEditError) as raised:
+                build_package(source, 'example.zip', [], 'openai-api', 'zip')
+            self.assertIn('openai_file_count', [row['code'] for row in raised.exception.validation['errors']])
+
+    def test_explicit_cowork_and_chatgpt_destination_profiles(self):
+        for profile in ('claude-cowork', 'openai-chatgpt'):
+            result = build_package(archive(), 'example.zip', [], profile, 'zip')
+            self.assertEqual(result['validation']['target_profile'], profile)
+            self.assertIn('install_unverified', [row['code'] for row in result['validation']['warnings']])
+
+    def test_claude_code_profile_preserves_bounded_yaml_safety(self):
+        for content in (b'---\nname: one\nname: two\n---\n', b'---\nmetadata: &a {x: y}\ncopy: *a\n---\n'):
+            with self.assertRaises(PackageEditError) as raised:
+                build_package(archive({'example/SKILL.md': content}), 'example.zip', [], 'claude-code', 'zip')
+            self.assertIn('frontmatter', [row['code'] for row in raised.exception.validation['errors']])
 
 if __name__ == '__main__':
     unittest.main()

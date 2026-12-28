@@ -308,7 +308,13 @@ def inspect_threats(records, texts, analysis):
                 entries[source]["findings"].append(finding("declared_process_launch", "Configuration declares a process/hook command; review its code and privileges.", [command]))
                 command_targets(source, command + " " + " ".join(str(a) for a in args if isinstance(a, str)) if isinstance(args, list) else command, root)
                 # Portable command is one token, not a shell expression.
-                if analysis["configurations"].get(source, {}).get("$schema") and re.search(r"[;&|\n]", command):
+                schema = analysis["configurations"].get(source, {}).get("$schema")
+                portable_schema = isinstance(schema, str) and schema in {
+                    f"https://agent-plugins.org/schemas/{version}/{kind}.schema.json"
+                    for version in ("1.0.0", "1.1.0") for kind in ("mcp", "hooks")}
+                # A relative filename can contain shell punctuation: portable
+                # hosts launch it as a single executable token without a shell.
+                if portable_schema and not command.startswith("./") and re.search(r"[;&|\n]", command):
                     issues.append({"id": "shell_command_in_executable_field", "path": source, "detail": "Portable command must be one executable token", "severity": "error"})
                 if command.startswith(("./", "../", "/")):
                     resolved = resolve(source, root, command)

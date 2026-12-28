@@ -417,8 +417,12 @@ def test_own_units_have_original_source_hash_and_line_provenance():
             assert case["text"] == unit
 
 
-def test_matching_current_source_provenance_requires_no_historic_git_object(monkeypatch):
+def test_matching_current_source_provenance_requires_no_historic_git_object(monkeypatch, tmp_path):
+    current = b"Current reviewed source.\n"
+    (tmp_path / "current.md").write_bytes(current)
+    source = {"path": "current.md", "file_sha256": hashlib.sha256(current).hexdigest(),
+              "revision": "unavailable-history"}
     def unavailable_history(*args, **kwargs):
         raise AssertionError("Matching current source must not require a historical Git object.")
     monkeypatch.setattr(subprocess, "run", unavailable_history)
-    test_own_units_have_original_source_hash_and_line_provenance()
+    assert _pinned_source_bytes(tmp_path, source) == current

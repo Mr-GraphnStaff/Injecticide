@@ -485,3 +485,23 @@
 .local-ai-results code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .local-ai-results p { overflow-wrap: anywhere; }
+/* Evidence tables remain readable without runtime utility CSS. */
+.standards-evidence-panel { color: #d6e4f1; margin: 1.5rem 0; min-width: 0; }
+.standards-evidence-panel h3 { color: #eef6ff; margin: 0 0 .65rem; }
+.standards-evidence-panel p { line-height: 1.55; }
+.standards-table-scroll { overflow-x: auto; max-width: 100%; margin: 1rem 0; border: 1px solid #36506a; border-radius: .5rem; background: #102033; }
+.standards-table-scroll:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 3px; }
+.standards-evidence-table { width: 100%; min-width: 39rem; border-collapse: collapse; color: #d6e4f1; text-align: left; font-size: .875rem; line-height: 1.5; }
+.standards-evidence-table caption { text-align: left; color: #a6bdd2; padding: .75rem; background: #13283e; }
+.standards-evidence-table th { color: #eff6ff; background: #183149; font-weight: 650; }
+.standards-evidence-table th, .standards-evidence-table td { padding: .7rem .8rem; vertical-align: top; border-bottom: 1px solid #36506a; word-break: normal; overflow-wrap: anywhere; }
+.standards-evidence-table td:nth-child(2) { white-space: nowrap; }
+.standards-evidence-table td > span { display: block; }
+.standards-evidence-table td:first-child { min-width: 9rem; }
+.standards-evidence-table tr:last-child td { border-bottom: 0; }
+.standards-evidence-table button { color: #a5dcff; background: transparent; border: 0; text-decoration: underline; font: inherit; padding: 0; text-align: left; overflow-wrap: anywhere; }
+.standards-evidence-table button:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+.standards-evidence-panel details { margin: .75rem 0; overflow-wrap: anywhere; }
+.standards-evidence-panel summary { cursor: pointer; color: #bcdfff; }
+.standards-evidence-panel nav button { background: #1e3a54; color: #e0f2fe; border: 1px solid #55748c; border-radius: .3rem; padding: .35rem .6rem; }
+.standards-evidence-panel nav button:disabled { opacity: .55; }

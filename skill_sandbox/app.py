@@ -36,6 +36,8 @@ if __package__:
     from .package_evidence import evidence_input_report
     from .org_policy import evaluate_policy, RESULT_SCHEMA as POLICY_RESULT_SCHEMA
     from .fix_summary import build_fix_summary
+    from .extension_security import build_extension_security, captured_skill_text_sources
+    from .assurance_assessment import build_assurance_assessment, build_inventory_bom
 else:
     from asset_inspection import inspect_asset
     from nested_archives import (NestedArchiveBudget, inspect_nested_zip, is_nested_zip,
@@ -57,6 +59,8 @@ else:
     from package_evidence import evidence_input_report
     from org_policy import evaluate_policy, RESULT_SCHEMA as POLICY_RESULT_SCHEMA
     from fix_summary import build_fix_summary
+    from extension_security import build_extension_security, captured_skill_text_sources
+    from assurance_assessment import build_assurance_assessment, build_inventory_bom
 
 try:
     from .correction_rules import using_pack, apply_corrections
@@ -177,6 +181,27 @@ def _finalize_result(result, text_sources, governance_evidence=None, org_policy=
     evidence = result.get("governance_evidence") or {}
     result["evidence_input"] = evidence_input_report(governance_evidence, evidence.get("artifact_sha256"),
                                                      evidence.get("evidence_authentication"))
+    result["extension_security"] = build_extension_security(result, text_sources)
+    extension_state = result["extension_security"]["status"]
+    result.setdefault("coverage", {})["extension_security"] = {
+        "status": extension_state,
+        "limits": result["extension_security"].get("coverage", {}).get("limits", [])}
+    if extension_state == "partial":
+        result["coverage"]["status"] = "partial"
+        readiness = result.setdefault("readiness", {})
+        if readiness.get("status") == "no_static_findings":
+            readiness["status"] = "incomplete"
+        profile = result.get("governance_profile", {})
+        profile["approval_required"] = True
+        if profile.get("execution_tier") == "read_only":
+            profile["execution_tier"] = "unassessed"
+        reason = "Extension declarations or captured resources have incomplete inspection."
+        profile.setdefault("decision_reasons", []).append(reason)
+        for mode in ("brokered_tokens", "customer_managed_keys"):
+            decision = profile.get(mode, {})
+            if decision.get("decision") in {"allow", "allow_with_warnings"}:
+                profile[mode] = {"decision": "require_further_analysis", "reason": reason}
+    result["assurance_assessment"] = build_assurance_assessment(result, text_sources)
     try:
         result["policy_evaluation"] = evaluate_policy(org_policy, result, text_sources)
     except Exception as exc:  # A policy problem must never fail the scan itself.
@@ -192,7 +217,36 @@ def _finalize_result(result, text_sources, governance_evidence=None, org_policy=
             "schema": "injecticide.local-analysis.v1", "advisory_only": True, "findings": [],
             "status": "skipped" if use_local_llm is False else "not_assessed",
             "reason": "Local model review has moved to background research; scans use static analysis."}
+    redact_result(result, {source["path"]: source["text"] for source in text_sources})
+    result["inventory_bom"] = build_inventory_bom(result)
     return result
+
+
+def _include_captured_skill_sources(results, text_sources):
+    """Scan verified captured bytes without executing or contacting their origin.
+
+    Projection paths are deterministic virtual source identities, never extraction
+    destinations. The original capture is retained and independently inspected.
+    """
+    sources = captured_skill_text_sources(text_sources)
+    if len(sources) > 200 or sum(len(source["text"].encode("utf-8")) for source in sources) > MAX_TEXT_CHARS:
+        raise ValueError("Captured skill resources exceed the shared 200-file or 1 MiB inspection budget")
+    existing = {entry["path"] for entry in results}
+    for source in sources:
+        path = source["path"]
+        if path in existing:
+            raise ValueError("Captured resource identity collides with supplied package content")
+        entry, text = _scan_file_bytes(path, source["text"].encode("utf-8"))
+        origin = source["origin_metadata"]
+        entry["source_origin"] = {
+            "server_sha256": hashlib.sha256(origin["server_id"].encode("utf-8")).hexdigest(),
+            "uri_sha256": hashlib.sha256(origin["uri"].encode("utf-8")).hexdigest(),
+            "authentication": "declared_unverified", "capture_only": True}
+        results.append(entry)
+        if text is not None:
+            text_sources.append({**source, "text": text})
+        existing.add(path)
+    return results, text_sources
 
 
 def _scan_archive(upload_bytes: bytes, filename: str, archive_type: str, target_runtime="auto", governance_evidence=None, source_channel="uploaded_artifact", org_policy=None, use_local_llm=None) -> Dict[str, object]:
@@ -208,6 +262,7 @@ def _scan_archive(upload_bytes: bytes, filename: str, archive_type: str, target_
             raise ValueError("Unsupported archive type.")
 
         results, text_sources = _scan_extracted_files(extracted, excluded)
+        results, text_sources = _include_captured_skill_sources(results, text_sources)
         result = _assemble_result(filename, archive_type, results, warnings, text_sources)
         result = enrich_result(result, text_sources, upload_bytes, target_runtime, governance_evidence, temp_path, excluded, _scan_text, source_channel=source_channel)
         return _finalize_result(result, text_sources, governance_evidence, org_policy, use_local_llm)
@@ -217,6 +272,7 @@ def _scan_single_file(upload_bytes: bytes, filename: str, target_runtime="auto",
     entry, text = _scan_file_bytes(filename, upload_bytes)
     results = [entry]
     text_sources = _build_text_sources([(filename, text, entry["artifact_role"])])
+    results, text_sources = _include_captured_skill_sources(results, text_sources)
     result = enrich_result(_assemble_result(filename, "skill", results, [], text_sources), text_sources,
                            upload_bytes, target_runtime, governance_evidence, rescan=_scan_text, source_channel=source_channel)
     return _finalize_result(result, text_sources, governance_evidence, org_policy, use_local_llm)
