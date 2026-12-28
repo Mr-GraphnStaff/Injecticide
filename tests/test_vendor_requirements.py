@@ -137,7 +137,12 @@ def test_web_ambiguous_auto_target_requires_selection(monkeypatch):
 
 
 def test_mcp_import_limits_are_scoped_and_measured_from_complete_inventory(monkeypatch):
-    rules = json.loads((ROOT / "research_mcp/requirements.json").read_text())["profiles"]["openai-mcp-import"]["requirements"]
+    # Authored past-surface fixture tests the measurement machinery. Current
+    # reviewed vendor documentation no longer establishes these legacy caps.
+    url = "https://developers.openai.com/plugins/build/mcp-server.md"
+    rules = {key: {"value": value, "source_url": url, "note": "Synthetic historical import fixture"}
+             for key, value in {"supporting_file_max_bytes": 1048576, "skill_max_files": 200,
+                                "generated_archives_max_bytes": 5242880, "skill_resources_max_bytes": 5242880}.items()}
     monkeypatch.setattr("webapp.vendor_requirements.check_vendor", lambda runtime: {
         "status": "current_documented_requirements", "requirements": [dict(r, field=f, status="vendor_documented") for f,r in rules.items()]})
     result = attach_vendor_check({"package_analysis": {"target_runtime": "openai-mcp-import",
@@ -152,6 +157,35 @@ def test_mcp_import_limits_are_scoped_and_measured_from_complete_inventory(monke
     result["coverage"] = {"status": "complete_supported_content"}
     checks = attach_vendor_check(result)["vendor_verification"]["checks"]
     assert any(c["field"] == "skill_resources_max_bytes" and c["status"] == "pass" for c in checks)
+
+
+def test_current_profiles_preserve_product_surfaces_and_retire_removed_claims():
+    registry = json.loads((ROOT / "research_mcp/requirements.json").read_text())
+    profiles = registry["profiles"]
+    assert {"codex", "chatgpt", "claude-api", "claude-cowork", "openai", "claude-code", "claude-upload"} <= set(profiles)
+    assert profiles["codex"]["source_id"] != profiles["chatgpt"]["source_id"]
+    assert profiles["claude-upload"]["requirements"]["description_max_characters"]["value"] == 1024
+    assert profiles["claude-api"]["requirements"]["description_max_characters"]["value"] == 1024
+    assert profiles["claude-code"]["requirements"]["skill_listing_max_characters"]["value"] is None
+    assert all(claim["value"] is None for claim in profiles["openai-mcp-import"]["requirements"].values())
+
+
+def test_each_product_review_has_an_exact_dedicated_bounded_source():
+    profiles = json.loads((ROOT / "research_mcp/requirements.json").read_text())["profiles"]
+    sources = {row["id"]: row for row in json.loads((ROOT / "research_mcp/sources.json").read_text())["sources"]}
+    for profile in profiles.values():
+        documents = profile["documents"]
+        assert 1 <= len(documents) <= 5
+        configured = sources[profile["source_id"]]
+        assert configured["discovery"] is False
+        assert set(configured["seeds"]) == {row["url"] for row in documents}
+        assert all(len(row["reviewed_sha256"]) == 64 for row in documents)
+        assert all(claim["source_url"] in configured["seeds"] for claim in profile["requirements"].values())
+
+
+def test_empty_document_set_cannot_become_a_verified_vendor_baseline(service):
+    service.profiles["claude-upload"]["documents"] = []
+    assert service.check("claude-upload", refresh=False)["status"] == "unknown"
 
 
 def test_web_missing_service_and_invalid_evidence_fail_explicitly(monkeypatch, service):

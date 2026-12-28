@@ -54,7 +54,7 @@ service restart also clears jobs. Existing deployment access controls still appl
 
 ## Destination evidence
 
-Profiles are based on official documentation reviewed November 10, 2026:
+Profiles were reconciled with official documentation on December 28, 2026:
 
 - [Agent Skills specification](https://agentskills.io/specification)
 - [Claude custom skills](https://support.claude.com/en/articles/12512198-how-to-create-custom-skills)
@@ -65,9 +65,13 @@ Profiles are based on official documentation reviewed November 10, 2026:
 - [Gemini CLI packaging](https://geminicli.com/docs/cli/creating-skills/)
 - [Gemini CLI installation](https://geminicli.com/docs/cli/using-agent-skills/)
 
-Claude's help article specifies a 200-character description while its API
-documentation permits 1,024. The Claude.ai profile reports this discrepancy.
-Unknown product limits remain unverified; local safety caps may be stricter.
+The current Claude upload guide permits a 1,024-character description. The
+obsolete 200-character warning was removed. Claude Code's optional metadata is
+handled separately from portable/API constraints. Cowork and ChatGPT have
+separate destination choices. Unknown product limits remain unverified; local
+safety caps may be stricter. OpenAI API checks distinguish actual ZIP byte size
+from expanded per-file sizes; a completed rebuild still requires native-host
+installation verification.
 
 
 ## Operation status and Office scope

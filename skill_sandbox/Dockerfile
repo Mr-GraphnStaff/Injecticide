@@ -8,6 +8,8 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY app.py /app/app.py
+COPY extension_security.py /app/extension_security.py
+COPY assurance_assessment.py /app/assurance_assessment.py
 COPY correction_rules.py /app/correction_rules.py
 COPY approved_corrections.py /app/approved_corrections.py
 COPY correction_gate.py /app/correction_gate.py

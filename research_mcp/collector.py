@@ -93,10 +93,10 @@ def project(response) -> tuple[str, list[str]]:
 
 
 class Collector:
-    def __init__(self, catalog: Catalog, interval: int = 3600, page_budget: int = 40,
+    def __init__(self, catalog: Catalog, interval: int = 3600, page_budget: int = 150,
                  fetcher=fetch, cycle_seconds: int = 240):
-        if interval < 300 or not 1 <= page_budget <= 100:
-            raise ValueError("Interval must be >=300 seconds and page budget 1–100")
+        if interval < 300 or type(page_budget) is not int or not 1 <= page_budget <= 150:
+            raise ValueError("Interval must be >=300 seconds and page budget 1–150")
         if type(cycle_seconds) is not int or not 30 <= cycle_seconds <= 900 or cycle_seconds > interval:
             raise ValueError("Cycle deadline must be 30–900 seconds and no longer than the interval")
         self.catalog, self.interval, self.page_budget = catalog, interval, page_budget

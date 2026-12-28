@@ -1,17 +1,17 @@
 {
-  "catalog_version": "2026-10-28",
+  "catalog_version": "2026-12-28",
   "standard": "agent-skills",
   "source": {
     "id": "agent-skills",
     "url": "https://agentskills.io/specification.md",
     "resolved_url": "https://agentskills.io/specification.md",
-    "source_sha256": "9a67de89132948b2300b8dc87b93817971d47f9be89b644444965881a8dfde16",
-    "revision": "sha256:9a67de89132948b2300b8dc87b93817971d47f9be89b644444965881a8dfde16",
-    "retrieved_at": "2026-10-28T14:11:56.900867+00:00",
-    "reviewed_on": "2026-10-28",
+    "source_sha256": "acbdc4d59714f24ec5a47031c9ea1e55c7f7074388406dbf5a11135f7d95b788",
+    "revision": "sha256:acbdc4d59714f24ec5a47031c9ea1e55c7f7074388406dbf5a11135f7d95b788",
+    "retrieved_at": "2026-12-28",
+    "reviewed_on": "2026-12-28",
     "verification": "retrieved_official_source_snapshot",
     "content_type": "text/markdown; charset=utf-8",
-    "bytes": 7608,
+    "bytes": 8059,
     "title": "Agent Skills specification",
     "semantic_review": "Directory structure, frontmatter field constraints, unrestricted body, progressive disclosure and file-reference guidance reviewed."
   },

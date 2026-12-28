@@ -7,9 +7,9 @@ from urllib.parse import urlsplit
 
 import requests
 
-RUNTIMES = {"openai", "openai-mcp-import", "claude-code", "claude-upload", "gemini", "copilot"}
+RUNTIMES = {"openai", "openai-mcp-import", "codex", "chatgpt", "claude-code", "claude-upload", "claude-api", "claude-cowork", "gemini", "copilot"}
 HOSTS = {"developers.openai.com", "code.claude.com", "support.claude.com",
-         "geminicli.com", "docs.github.com"}
+         "platform.claude.com", "learn.chatgpt.com", "geminicli.com", "docs.github.com"}
 UNKNOWN = "STATUS: UNKNOWN — UNVERIFIED"
 
 
@@ -53,7 +53,7 @@ def _validate(data, runtime):
 
 def check_vendor(runtime):
     if runtime not in RUNTIMES:
-        return unknown(runtime, "Select OpenAI, Claude Code, Claude upload, Gemini or Copilot for vendor verification.")
+        return unknown(runtime, "Select a supported product profile for vendor verification.")
     origin = os.environ.get("RESEARCH_MCP_URL", "").rstrip("/")
     if not origin:
         return unknown(runtime, "Research MCP is not configured; vendor compatibility is unverified.")

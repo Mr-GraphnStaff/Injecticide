@@ -25,10 +25,12 @@ from pathlib import Path, PurePosixPath
 
 try:
     from .package_formats import bounded_data, frontmatter
+    from .extension_security import PERMISSIONS as EXTENSION_PERMISSIONS, SURFACES as EXTENSION_SURFACES, REQUIRED_EVIDENCE
     from .governance import (CODE_EXECUTION_RULES, NETWORK_RULES, FILESYSTEM_RULES, ENTERPRISE_WRITE_RULES,
                              SENSITIVE_HANDLING_RULES, REGULATED_DATA_RULES)
 except ImportError:
     from package_formats import bounded_data, frontmatter
+    from extension_security import PERMISSIONS as EXTENSION_PERMISSIONS, SURFACES as EXTENSION_SURFACES, REQUIRED_EVIDENCE
     from governance import (CODE_EXECUTION_RULES, NETWORK_RULES, FILESYSTEM_RULES, ENTERPRISE_WRITE_RULES,
                             SENSITIVE_HANDLING_RULES, REGULATED_DATA_RULES)
 
@@ -52,7 +54,8 @@ ENFORCEMENTS = ("mandatory", "advisory")
 RISK_LEVELS = ("low", "medium", "high")
 COVERAGE_VALUES = ("partial", "opaque")
 CONDITION_KEYS = ("finding", "capability", "data_class", "external_origin", "connector_mentioned", "packaged_script",
-                  "frontmatter_missing", "risk_at_least", "coverage", "all", "any")
+                  "frontmatter_missing", "risk_at_least", "coverage", "extension_permission", "extension_surface",
+                  "required_evidence", "all", "any")
 
 TOP_REQUIRED = ("schema", "organization", "policy_name", "compiled_date", "sources", "rules")
 TOP_OPTIONAL = ("not_statically_checkable", "verification_notes")
@@ -269,6 +272,14 @@ def _host_pattern(raw):
     return ("*." + host if wildcard else host), None, None
 
 
+def _contains_condition(node, key):
+    if not isinstance(node, dict):
+        return False
+    return key in node or any(_contains_condition(child, key)
+        for operator in ("all", "any") for child in (node.get(operator) or [])
+        if isinstance(node.get(operator), list))
+
+
 def _validate_condition(node, path, label, report, budget, depth=0):
     budget[0] += 1
     if budget[0] > MAX_CONDITION_NODES:
@@ -331,8 +342,10 @@ def _validate_condition(node, path, label, report, budget, depth=0):
         if "secret_exfiltration" in ids and "hardcoded_secret" not in ids:
             report.warn(here_ids, f"{label}: {SECRET_DISCLOSURE_WARNING}", "hardcoded_secret")
         return None if bad else {"finding": {"ids": ids, "include_info": include_info}}
-    if key in {"capability", "data_class"}:
-        allowed = CAPABILITIES if key == "capability" else DATA_CLASSES
+    if key in {"capability", "data_class", "extension_permission", "extension_surface", "required_evidence"}:
+        allowed = {"capability": CAPABILITIES, "data_class": DATA_CLASSES,
+                   "extension_permission": EXTENSION_PERMISSIONS, "extension_surface": EXTENSION_SURFACES,
+                   "required_evidence": REQUIRED_EVIDENCE}[key]
         values = _string_list(value, here, label, key, report)
         if values is None:
             return None
@@ -503,6 +516,8 @@ def validate_policy(policy):
             when = None
             if "when" in rule:
                 when = _validate_condition(rule["when"], f"{path}.when", label, report, [0])
+            if effect == "allow" and _contains_condition(when, "required_evidence"):
+                report.error(f"{path}.when", f"{label}: required_evidence matches missing or unverified evidence; it cannot authorize an allow exception.")
             if len(report.errors) == before and when is not None:
                 clean_rules.append({"id": rid, "title": title, "source": source, "section": section,
                                     "requirement": requirement, "when": when, "effect": effect,
@@ -619,6 +634,7 @@ class _Facts:
     """Read-only view of the finished scan result. Absent keys are tolerated."""
 
     def __init__(self, result, text_sources=None):
+        self.extension_security = result.get("extension_security")
         # Fixed script-language extensions; binaries and compiled source are not
         # implicitly scripts. Also use observed shebangs and embedded script evidence.
         script_suffixes = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
@@ -742,6 +758,58 @@ class _Facts:
                     self.connector_text.append((path, str(data[key])[:4000].casefold()))
         self.texts_supplied = text_sources is not None
 
+    def condition_state(self, node):
+        return condition_state(node, self)
+
+
+def _extension_condition(node, facts):
+    """Three-valued supported-declaration checks; unknown never means permission."""
+    key, values = next(iter(node.items()))
+    report = facts.extension_security
+    valid = (isinstance(report, dict) and report.get("schema") == "injecticide-extension-security/v1"
+             and report.get("status") in ("complete_supported_input", "partial"))
+    evidence = []
+    if key == "required_evidence":
+        statuses = report.get("evidence_status") if valid else {}
+        statuses = statuses if isinstance(statuses, dict) else {}
+        for name in values:
+            # Only byte consistency can be established by this static module.
+            # An upload's claims of host permissions/approval are not evidence.
+            established = name == "remote_skill_integrity" and statuses.get(name) == "consistent_capture"
+            if not established:
+                evidence.append({"path": None, "finding_id": None, "count": 1,
+                                 "signal": "required_evidence:" + name, "evidence_status": "unknown"})
+        return ("matched" if evidence else "not_matched"), evidence
+    field = "permission_names" if key == "extension_permission" else "surfaces"
+    known = report.get(field) if valid else None
+    allowed = EXTENSION_PERMISSIONS if key == "extension_permission" else EXTENSION_SURFACES
+    if not isinstance(known, list) or any(not isinstance(item, str) or item not in allowed for item in known):
+        valid = False
+        known = []
+    for name in values:
+        if name in known:
+            evidence.append({"path": None, "finding_id": None, "count": 1, "signal": key + ":" + name,
+                             "evidence_status": "declared"})
+    if evidence:
+        return "matched", evidence
+    if valid and report["status"] == "complete_supported_input":
+        return "not_matched", []
+    return "unknown", [{"path": None, "finding_id": None, "count": 1,
+                         "signal": key + ":assessment_unavailable", "evidence_status": "unknown"}]
+
+
+def condition_state(node, facts):
+    """Preserve legacy predicates, propagating unknown extension evidence."""
+    key, value = next(iter(node.items()))
+    if key in {"all", "any"}:
+        states = [condition_state(child, facts) for child in value]
+        if key == "all":
+            return "not_matched" if "not_matched" in states else "unknown" if "unknown" in states else "matched"
+        return "matched" if "matched" in states else "unknown" if "unknown" in states else "not_matched"
+    if key in {"extension_permission", "extension_surface", "required_evidence"}:
+        return _extension_condition(node, facts)[0]
+    return "matched" if _evaluate(node, facts)[0] else "not_matched"
+
 
 def _finding_items(facts):
     for item in facts.findings:
@@ -756,6 +824,9 @@ def _finding_items(facts):
 def _evaluate(node, facts):
     """Return (triggered, evidence rows, matched finding dicts)."""
     key, value = next(iter(node.items()))
+    if key in {"extension_permission", "extension_surface", "required_evidence"}:
+        state, evidence = _extension_condition(node, facts)
+        return state != "not_matched", evidence, []
     if key in {"all", "any"}:
         results = [_evaluate(child, facts) for child in value]
         triggered = all(r[0] for r in results) if key == "all" else any(r[0] for r in results)
@@ -869,21 +940,26 @@ def _evaluate_legacy_policy(raw_policy, result, text_sources=None):
     summary = output["effect_summary"]
     for rule in policy["rules"]:
         triggered, evidence, matched = _evaluate(rule["when"], facts)
+        state = condition_state(rule["when"], facts)
+        triggered = state != "not_matched"
         evidence = _merge_evidence(evidence)
         effective = rule["effect"]
+        if state == "unknown":
+            effective = "require_approval" if rule["enforcement"] == "mandatory" else "warn"
         if rule["effect"] == "block" and rule["enforcement"] == "advisory":
             effective = "advisory_block"
         row = {"id": rule["id"], "title": rule["title"], "effect": rule["effect"], "enforcement": rule["enforcement"],
                "approver": rule["approver"], "triggered": triggered, "evidence": evidence[:MAX_EVIDENCE],
                "effective_effect": effective if triggered else None, "source": rule["source"],
                "section": rule["section"], "requirement": rule["requirement"], "rationale": rule["rationale"]}
+        row["evaluation_status"] = state
         if len(evidence) > MAX_EVIDENCE:
             row["evidence_omitted"] = len(evidence) - MAX_EVIDENCE
         output["rules"].append(row)
         if not triggered:
             continue
         summary[effective] += 1
-        if rule["effect"] == "allow":
+        if rule["effect"] == "allow" and state == "matched":
             for finding in matched:
                 # The finding stays in place with its tier and severity.
                 if finding.get("policy_disposition") != "allowed_by_policy":

@@ -15,9 +15,13 @@ research service or vendor. The isolated static sandbox remains offline.
 | Runtime | Reviewed surface | Current review coverage |
 | --- | --- | --- |
 | `openai` | OpenAI plugin skills | Supporting resource layout; unspecified sizes and file/artifact types are unknown |
-| `openai-mcp-import` | OpenAI plugin submission via MCP skill import | Skill file/supporting file/resource sizes, file/skill counts, import page and generated-archive limits |
-| `claude-code` | Claude Code skills | Compatibility field length and advisory listing truncation; upload limits remain unknown |
+| `openai-mcp-import` | Legacy OpenAI MCP import profile | Earlier numeric limits were retired when current documentation no longer established them |
+| `codex` | Codex skills | Current discovery and metadata guidance; product acceptance is not certified |
+| `chatgpt` | ChatGPT skills/plugins | Current skills guidance, separate host acceptance and installation status |
+| `claude-code` | Claude Code skills | Optional metadata and Code-specific behavior; the former listing cap is no longer asserted |
 | `claude-upload` | Claude custom skill upload guide | Name and description character limits; no assumption these apply to Claude Code/API |
+| `claude-api` | Claude API skills | API-specific documented requirements remain separate from Code and upload behavior |
+| `claude-cowork` | Claude Cowork plugins/skills | Reviewed component scope; unverified runtime requirements stay unknown |
 | `gemini` | Gemini CLI skills | Resource layout; no invented numeric caps or file/artifact allowlists |
 | `copilot` | Copilot CLI plugin documentation | Product documentation freshness; unreviewed constraints remain unknown |
 
@@ -63,9 +67,9 @@ rule activation is used.
 ## Measured checks and unknowns
 
 The scanner compares documented metadata limits against field lengths, without
-exporting raw frontmatter. With `openai-mcp-import`, it also measures per-skill
-inventory sizes and counts. The OpenAI limits apply to submission-time MCP
-imports, not all plugin uploads. Catalog page count and generated archive size
+exporting raw frontmatter. The legacy `openai-mcp-import` profile retains its
+identifier, but earlier numeric limits are no longer asserted after the current
+document review. Catalog page count and generated archive size
 cannot be measured from a static upload and are explicitly unknown. Measured
 directory inventories do not prove that a future MCP resource manifest matches.
 
@@ -79,10 +83,15 @@ states that vendor compatibility is unverified.
 Direct sandbox/CLI scans remain deterministic/offline and report vendor status
 as unverified. They do not imply a live check occurred.
 
-## Official sources reviewed October 26, 2026
+## Official sources refreshed December 28, 2026
+
+Exact source URLs, response fingerprints, review scope and documented values are
+recorded in `research_mcp/requirements.json`. Former constraints are not retained
+merely because a source can be retrieved. Source changes still require review.
 
 - [OpenAI plugin skills](https://developers.openai.com/plugins/build/skills)
-- [OpenAI MCP skill import](https://developers.openai.com/plugins/build/mcp-server#import-skills-from-the-mcp-server)
+- [OpenAI MCP server documentation](https://developers.openai.com/plugins/build/mcp-server)
+- [ChatGPT and Codex skills](https://learn.chatgpt.com/docs/build-skills)
 - [Claude Code skills](https://code.claude.com/docs/en/skills)
 - [Claude custom skill uploads](https://support.claude.com/en/articles/12512198-how-to-create-custom-skills)
 - [Gemini CLI skill authoring](https://geminicli.com/docs/cli/creating-skills/)

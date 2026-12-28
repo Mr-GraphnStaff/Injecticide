@@ -351,7 +351,10 @@
       ],
       "seeds": [
         "https://modelcontextprotocol.io/llms.txt",
-        "https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices"
+        "https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices",
+        "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+        "https://modelcontextprotocol.io/extensions/skills/overview",
+        "https://modelcontextprotocol.io/extensions/apps/overview"
       ],
       "scopes": [
         "https://modelcontextprotocol.io/"
@@ -790,19 +793,21 @@
       ],
       "seeds": [
         "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/manifest.yaml",
-        "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.09.yaml"
+        "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.12.yaml"
       ],
       "scopes": [
         "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/manifest.yaml",
-        "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.09.yaml"
+        "https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/v6/ATLAS-2026.12.yaml"
       ],
       "discovery": false,
       "publisher": "MITRE ATLAS",
       "authority_class": "threat_taxonomy",
-      "coverage_note": "Current v6 data and release manifest. dist/ATLAS.yaml is deprecated. Taxonomy membership is not evidence a submitted skill is malicious. GitHub raw latest files are symlink text, not YAML exports; manifest changes require reviewing and advancing this explicit content-version URL.",
+      "coverage_note": "Pinned December 23, 2026 content release, format 6.2.0, plus release manifest. Source changes require explicit review; taxonomy membership does not establish maliciousness.",
       "max_response_bytes": 4194304,
       "evidence_policy": "research_only_requires_review_before_enforcement",
-      "publisher_verified_on": "2026-10-27"
+      "publisher_verified_on": "2026-12-28",
+      "content_version": "2026.12",
+      "format_version": "6.2.0"
     },
     {
       "id": "cosai-mcp",
@@ -1032,6 +1037,400 @@
       ],
       "discovery": false,
       "coverage_note": "Latest five official release records; release asset URLs are evidence, not executed or automatically imported.",
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "requirements-codex",
+      "ecosystem": "OpenAI",
+      "topics": [
+        "skills",
+        "plugins",
+        "requirements"
+      ],
+      "seeds": [
+        "https://learn.chatgpt.com/docs/build-skills.md",
+        "https://developers.openai.com/plugins/build/plugins.md"
+      ],
+      "scopes": [
+        "https://learn.chatgpt.com/docs/build-skills.md",
+        "https://developers.openai.com/plugins/build/plugins.md"
+      ],
+      "discovery": false,
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement",
+      "coverage_note": "Exact product-specific reviewed documents; only runtime identifiers cross the scanner boundary."
+    },
+    {
+      "id": "requirements-chatgpt",
+      "ecosystem": "OpenAI",
+      "topics": [
+        "skills",
+        "plugins",
+        "requirements"
+      ],
+      "seeds": [
+        "https://learn.chatgpt.com/docs/build-skills.md",
+        "https://developers.openai.com/plugins/build/plugins.md"
+      ],
+      "scopes": [
+        "https://learn.chatgpt.com/docs/build-skills.md",
+        "https://developers.openai.com/plugins/build/plugins.md"
+      ],
+      "discovery": false,
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement",
+      "coverage_note": "Exact product-specific reviewed documents; only runtime identifiers cross the scanner boundary."
+    },
+    {
+      "id": "requirements-claude-api",
+      "ecosystem": "Anthropic",
+      "topics": [
+        "skills",
+        "plugins",
+        "requirements"
+      ],
+      "seeds": [
+        "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md"
+      ],
+      "scopes": [
+        "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md"
+      ],
+      "discovery": false,
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement",
+      "coverage_note": "Exact product-specific reviewed documents; only runtime identifiers cross the scanner boundary."
+    },
+    {
+      "id": "requirements-claude-cowork",
+      "ecosystem": "Anthropic",
+      "topics": [
+        "skills",
+        "plugins",
+        "requirements"
+      ],
+      "seeds": [
+        "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+        "https://code.claude.com/docs/en/skills.md"
+      ],
+      "scopes": [
+        "https://support.claude.com/en/articles/13837440-use-plugins-in-claude",
+        "https://code.claude.com/docs/en/skills.md"
+      ],
+      "discovery": false,
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement",
+      "coverage_note": "Exact product-specific reviewed documents; only runtime identifiers cross the scanner boundary."
+    },
+    {
+      "id": "cis-mcp",
+      "ecosystem": "CIS",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update",
+        "https://www.cisecurity.org/about-us/media/press-release/cis-releases-cis-mcp-server-benchmark-v1-0-0"
+      ],
+      "scopes": [
+        "https://www.cisecurity.org/insights/blog/cis-benchmarks-december-2026-update",
+        "https://www.cisecurity.org/about-us/media/press-release/cis-releases-cis-mcp-server-benchmark-v1-0-0"
+      ],
+      "discovery": false,
+      "authority_class": "configuration_benchmark",
+      "coverage_note": "Publication announcements only; authoritative 1.0.1 recommendation text has not been ingested.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "etsi-ai-security",
+      "ecosystem": "ETSI",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://www.etsi.org/technical-groups/sai/"
+      ],
+      "scopes": [
+        "https://www.etsi.org/technical-groups/sai/"
+      ],
+      "discovery": false,
+      "authority_class": "published_standard_watch",
+      "coverage_note": "Publication watch. Normative PDF sources are reviewed separately; the text collector does not pretend to parse binary PDFs.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "slsa",
+      "ecosystem": "OpenSSF",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://slsa.dev/spec/v1.2/"
+      ],
+      "scopes": [
+        "https://slsa.dev/spec/v1.2/"
+      ],
+      "discovery": false,
+      "authority_class": "supply_chain_specification",
+      "coverage_note": "Approved 1.2 specification; supplied provenance still requires issuer and artifact verification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "ai-bom",
+      "ecosystem": "CycloneDX / SPDX",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://cyclonedx.org/capabilities/mlbom/",
+        "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/AI/"
+      ],
+      "scopes": [
+        "https://cyclonedx.org/capabilities/mlbom/",
+        "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/AI/"
+      ],
+      "discovery": false,
+      "authority_class": "inventory_specification",
+      "coverage_note": "BOM structure and provenance guidance; declarations are not completeness or trust evidence.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "owasp-mcp",
+      "ecosystem": "OWASP",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://owasp.org/projects/mcp-top-10"
+      ],
+      "scopes": [
+        "https://owasp.org/projects/mcp-top-10"
+      ],
+      "discovery": false,
+      "authority_class": "risk_taxonomy_beta",
+      "coverage_note": "Beta risk taxonomy, not a normative skill format or certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "mcp-extension-security",
+      "ecosystem": "MCP / OpenAI",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://raw.githubusercontent.com/modelcontextprotocol/ext-apps/main/specification/2026-01-26/apps.mdx",
+        "https://raw.githubusercontent.com/openai/mcp-extensions/main/docs/spec.md"
+      ],
+      "scopes": [
+        "https://raw.githubusercontent.com/modelcontextprotocol/ext-apps/main/specification/2026-01-26/apps.mdx",
+        "https://raw.githubusercontent.com/openai/mcp-extensions/main/docs/spec.md"
+      ],
+      "discovery": false,
+      "authority_class": "protocol_extension",
+      "coverage_note": "Pinned approved source locations; extension requirements and actual host enforcement remain separate.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "claude-artifacts",
+      "ecosystem": "Anthropic",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them"
+      ],
+      "scopes": [
+        "https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them"
+      ],
+      "discovery": false,
+      "authority_class": "vendor_documentation",
+      "coverage_note": "Artifact capabilities, sharing and connected apps; export inspection does not verify hosted behavior.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "webmcp",
+      "ecosystem": "W3C Community Group",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://webmachinelearning.github.io/webmcp/"
+      ],
+      "scopes": [
+        "https://webmachinelearning.github.io/webmcp/"
+      ],
+      "discovery": false,
+      "authority_class": "draft_community_report",
+      "coverage_note": "Draft community report, explicitly not a W3C Standard or Standards Track document.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "owasp-asvs",
+      "ecosystem": "OWASP",
+      "topics": [
+        "security",
+        "standards"
+      ],
+      "seeds": [
+        "https://asvs.owasp.org/"
+      ],
+      "scopes": [
+        "https://asvs.owasp.org/"
+      ],
+      "discovery": false,
+      "authority_class": "application_security_standard",
+      "coverage_note": "ASVS 5.0.0 stable baseline for the Injecticide web service; not package conformance.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-nist-rmf",
+      "ecosystem": "NIST AI RMF",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://www.nist.gov/itl/ai-risk-management-framework"
+      ],
+      "scopes": [
+        "https://www.nist.gov/itl/ai-risk-management-framework"
+      ],
+      "discovery": false,
+      "authority_class": "government_risk_framework",
+      "coverage_note": "Exact reviewed publication watch; no automatic scanner rule activation or conformance certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-nist-genai",
+      "ecosystem": "NIST Generative AI Profile",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence"
+      ],
+      "scopes": [
+        "https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence"
+      ],
+      "discovery": false,
+      "authority_class": "government_guidance",
+      "coverage_note": "Exact reviewed publication watch; no automatic scanner rule activation or conformance certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-nist-ssdf",
+      "ecosystem": "NIST SSDF GenAI Community Profile",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://csrc.nist.gov/pubs/sp/800/218/a/final"
+      ],
+      "scopes": [
+        "https://csrc.nist.gov/pubs/sp/800/218/a/final"
+      ],
+      "discovery": false,
+      "authority_class": "secure_development_guidance",
+      "coverage_note": "Exact reviewed publication watch; no automatic scanner rule activation or conformance certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-a2a",
+      "ecosystem": "Agent2Agent protocol",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://a2a-protocol.org/v1.0.1/specification/"
+      ],
+      "scopes": [
+        "https://a2a-protocol.org/v1.0.1/specification/"
+      ],
+      "discovery": false,
+      "authority_class": "protocol_specification",
+      "coverage_note": "Exact reviewed publication watch; no automatic scanner rule activation or conformance certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-mcpb",
+      "ecosystem": "MCP Bundles",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/MANIFEST.md"
+      ],
+      "scopes": [
+        "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/MANIFEST.md"
+      ],
+      "discovery": false,
+      "authority_class": "package_format",
+      "coverage_note": "Exact reviewed publication watch; no automatic scanner rule activation or conformance certification.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
+      "evidence_policy": "research_only_requires_review_before_enforcement"
+    },
+    {
+      "id": "assurance-cisa-ai-bom",
+      "ecosystem": "CISA / G7 AI SBOM minimum elements",
+      "topics": [
+        "standards",
+        "security",
+        "governance"
+      ],
+      "seeds": [
+        "https://www.cisa.gov/resources-tools/resources/software-bill-materials-si-minimum-elements"
+      ],
+      "scopes": [
+        "https://www.cisa.gov/resources-tools/resources/software-bill-materials-si-minimum-elements"
+      ],
+      "discovery": false,
+      "authority_class": "government_guidance",
+      "coverage_note": "Canonical publisher redirect target observed December 28. Publication-summary watch only; detailed minimum-elements conformance is not certified.",
+      "publisher_verified_on": "2026-12-28",
+      "max_response_bytes": 4194304,
       "evidence_policy": "research_only_requires_review_before_enforcement"
     }
   ]

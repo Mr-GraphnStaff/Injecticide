@@ -37,6 +37,8 @@ TRUSTED_FIELDS = {
     "validation", "format_compatibility", "vendor_compatibility", "authority", "policy_scope",
 }
 EVIDENCE_FIELDS = {
+    "host", "network_hosts",
+    "name", "event", "settings_source", "executable_target",
     "samples", "text", "match", "instruction", "external_dependencies", "metadata",
     "detail", "message", "purpose", "intended_purpose", "filename", "path",
     "source", "target", "root", "manifest", "value", "url", "endpoint", "command",
@@ -85,7 +87,10 @@ def _redact_url(match):
         parsed = urlsplit(raw)
         netloc = parsed.netloc.rsplit("@", 1)[-1]
         if "@" in parsed.netloc:
-            netloc = REDACTED + "@" + netloc
+            # Brackets in unescaped userinfo can make a second urlsplit treat
+            # the marker as an invalid IPv6 literal. Keep redaction idempotent
+            # so later report sections can be sanitized without losing origins.
+            netloc = quote(REDACTED, safe="") + "@" + netloc
         pairs = parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=4096)
         fragment_pairs = parse_qsl(parsed.fragment, keep_blank_values=True, max_num_fields=4096) if "=" in parsed.fragment else []
         query_sensitive = any(SENSITIVE_KEY.search(key) for key, _ in pairs)

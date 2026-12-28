@@ -1,7 +1,7 @@
 """Reviewed vendor requirements backed by fresh, unchanged official documents.
 
 Retrieval never edits this registry or scanner rules. A changed page needs review.
-Only product profiles of the four selected major platforms are covered.
+Product surfaces have independent profiles even when they share a publisher.
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ class Requirements:
                     "final_url": row["final_url"] if row else None,
                     "fingerprint_scope": reference.get("fingerprint_scope", "response_bytes"),
                     "reviewed_on": reference["reviewed_on"]})
-        current = all(d["state"] == "unchanged" for d in documents)
+        current = bool(documents) and all(d["state"] == "unchanged" for d in documents)
         # A failed/busy requested refresh never inherits a cached verified verdict.
         verified = current and (not refresh or live)
         reason = "" if verified else (

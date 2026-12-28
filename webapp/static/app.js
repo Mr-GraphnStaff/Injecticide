@@ -701,6 +701,67 @@ const PLUGIN_PART_LABELS = {skills:'Skills', commands:'Commands (legacy)', agent
     mcpServers:'MCP servers', lspServers:'Language servers', outputStyles:'Output styles', workflows:'Workflows',
     monitors:'Background monitors', themes:'Themes', bin:'Executable candidates', evals:'Evaluations', channels:'Message channels'};
 
+function reportLiteral(value) {
+    return String(value ?? '').replace(/\s*\r?\n\s*/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\\`*_{}\[\]()#!|]/g, '\\$&');
+}
+
+function extensionReportRows(assessment) {
+    const captures = asArray(assessment?.remote_skills).map(row => ({kind: 'remote_skill_capture',
+        name: 'Captured remote skill', path: row.path, status: row.status,
+        reason: `Manifest: ${row.manifest_status || 'unknown'}. ${asArray(row.resources).length} resource records. ${asArray(row.issues).join('; ')}`}));
+    const evidence = Object.entries(assessment?.evidence_status || {}).map(([name, status]) => ({kind: 'verification_evidence', name, status,
+        reason: 'Evidence scope is limited to the supplied content; host authority is separate.'}));
+    return asArray(assessment?.observations).concat(asArray(assessment?.checks), captures, evidence);
+}
+
+function assuranceEvidenceText(evidence) {
+    if (typeof evidence === 'string') return evidence;
+    if (evidence?.type === 'scanner_observation_counts') return Object.entries(evidence.counts || {}).map(([id, count]) => `${id}: ${count}`).join('; ');
+    if (evidence?.type === 'inspection_coverage') return `Complete supported input: ${evidence.complete_supported_input === true}`;
+    if (evidence?.type === 'unverified_declarations') return `${evidence.kind}: ${evidence.count} unverified declarations`;
+    return evidence?.message || evidence?.summary || evidence?.path || evidence?.status || 'Evidence details not supplied';
+}
+
+function formatAssuranceMarkdown(result, detailed) {
+    const lines = [], add = value => reportLiteral(value);
+    const extension = result.extension_security;
+    if (extension) {
+        lines.push('## Extensions, permissions and remote content', '',
+            'Static declarations and captured bytes are separate from granted permissions and runtime enforcement.', '',
+            `Assessment: ${add(extension.status || extension.coverage?.status || 'not_assessed')}.`, '');
+        extensionReportRows(extension).forEach(row => lines.push(`- ${add(row.kind || row.surface)} · ${add(row.name || row.permission || row.id)} · ${add(row.status)} · ${add(row.path)}${row.host ? ' · ' + add(row.directive) + ': ' + add(row.host) : ''}${row.message || row.reason ? ' · ' + add(row.message || row.reason) : ''}`));
+        asArray(extension.remote_skills).forEach(capture => asArray(capture.resources).forEach(row => lines.push(`  - Captured resource ${add(row.uri_sha256)} · ${add(row.status)} · ${add(row.size)} bytes · inspection ${add(row.content_scan_status || 'see scan coverage')}`)));
+        asArray(extension.coverage?.limits).forEach(limit => lines.push(`- Inspection gap: ${add(limit)}`));
+        asArray(extension.limitations || extension.limits).forEach(row => lines.push(`- Limit: ${add(typeof row === 'string' ? row : row.reason || row.id)}`));
+        lines.push('');
+    }
+    const portable = result.package_analysis?.portable_components;
+    if (portable) {
+        lines.push('## Portable plugin components', '', 'Host installation and execution remain unverified.', '');
+        asArray(portable.plugins).forEach(plugin => {
+            lines.push(`- ${add(plugin.root)} · specification ${add(plugin.version)} · ${add(plugin.manifest_status)}`);
+            if (plugin.openai) lines.push(`  - OpenAI settings: ${add(plugin.openai.settings_source)} · host support: ${add(plugin.openai.host_support)}`);
+            asArray(plugin.components).forEach(row => lines.push(`  - ${add(row.kind)} · ${add(row.event || row.name)} · ${add(row.path)} · ${add(row.state)}${row.reason ? ': ' + add(row.reason) : ''}`));
+        });
+        lines.push('');
+    }
+    const assurance = result.assurance_assessment;
+    if (assurance) {
+        lines.push('## Standards evidence review', '', 'This matrix records available evidence and outstanding checks; it is not a compliance certificate.', '');
+        asArray(assurance.frameworks).forEach(row => lines.push(`- ${add(row.id)} ${add(row.version)} · ${add(row.publication_status || row.status)} · ${add(row.source_url)}`));
+        const controls = asArray(assurance.controls);
+        controls.slice(0, detailed ? controls.length : 6).forEach(row => {
+            lines.push(`- ${add(row.id)} · ${add(row.framework)} ${add(row.reference)} · ${add(row.title)}: ${add(row.status)}`);
+            asArray(row.evidence).forEach(evidence => lines.push(`  - Evidence: ${add(assuranceEvidenceText(evidence))}`));
+            asArray(row.missing_evidence).forEach(evidence => lines.push(`  - Needed: ${add(evidence)}`));
+        });
+        if (!detailed && controls.length > 6) lines.push(`- ${controls.length - 6} additional controls in the detailed report and JSON export.`);
+        lines.push('');
+    }
+    return lines;
+}
+
+
 function formatPluginAnatomyMarkdown(anatomy, detailed) {
     if (!anatomy?.plugins?.length) return [];
     const literal = value => String(value ?? '').replace(/\s*\r?\n\s*/g, ' ').slice(0, 2000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\\`*_{}\[\]()#!|]/g, '\\$&');
@@ -768,6 +829,7 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
     }
 
     push(...formatPluginAnatomyMarkdown(scanResult.package_analysis?.plugin_anatomy, detailed));
+    push(...formatAssuranceMarkdown(scanResult, detailed));
 
     // 2. Policy results
     push('## Policy results', '');
@@ -1377,6 +1439,48 @@ async function waitForSkillScan(receipt, signal) {
     throw new DOMException('Aborted', 'AbortError');
 }
 
+
+function ExtensionSecurity({ assessment, portable, onOpenFile }) {
+    const [page, setPage] = useState(0);
+    if (!assessment) return <section><h3>Extensions and permissions</h3><p>Not assessed in this report. Run a fresh scan to inspect supported extension declarations.</p></section>;
+    const rows = extensionReportRows(assessment), selectedPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 10) - 1));
+    return <section data-extension-security="true" className="standards-evidence-panel my-4">
+        <h3>Extensions and permissions</h3>
+        <p>Declared access and captured content are shown here. Host permissions, approval and enforcement require separate evidence.</p>
+        {rows.length ? <div className="standards-table-scroll" role="region" aria-label="Extension evidence table; scroll horizontally for additional columns" tabIndex={0}><table className="standards-evidence-table"><caption>Extension observations and verification checks</caption><thead><tr><th scope="col">Observation</th><th scope="col">State</th><th scope="col">Source or requirement</th></tr></thead><tbody>
+            {rows.slice(selectedPage * 10, selectedPage * 10 + 10).map((row, index) => <tr key={`${row.id || row.kind}-${index}`}>
+                <td className="break-words">{String(row.name || row.permission || row.title || row.id || row.kind || row.surface || 'Observation')}</td>
+                <td>{String(row.status || row.state || 'unknown')}</td>
+                <td className="break-words">{row.path && onOpenFile ? <button type="button" className="underline" onClick={() => onOpenFile(String(row.path))}>{String(row.path)}</button> : String(row.path || '')}
+                    <span className="block">{[row.directive, row.host, row.message || row.reason].filter(Boolean).map(String).join(' · ') || 'Separate verification required'}</span></td>
+            </tr>)}
+        </tbody></table></div> : <p>No supported extension declaration was observed in the supplied content. This does not establish runtime behavior.</p>}
+        <ScanPageControls page={selectedPage} total={rows.length} size={10} onChange={setPage} label="Extension observations pages" />
+        {asArray(portable?.plugins).length > 0 && <details><summary>Portable plugin configuration</summary>
+            {asArray(portable.plugins).map((plugin, index) => <div key={index}><p>{String(plugin.root)} · specification {String(plugin.version || 'unknown')} · {String(plugin.manifest_status || 'unknown')}</p>
+                {plugin.openai && <p>OpenAI settings: {String(plugin.openai.settings_source || 'unknown')}. Host support: {String(plugin.openai.host_support || 'unverified')}.</p>}
+                <ul>{asArray(plugin.components).slice(0, 50).map((row, i) => <li key={i}>{String(row.kind)} · {String(row.event || row.name || '')} · {String(row.path || '')} · {String(row.state || 'unknown')}</li>)}</ul>
+                {asArray(plugin.components).length > 50 && <p>Additional component observations are retained in the detailed and JSON exports.</p>}
+            </div>)}
+        </details>}
+        <details><summary>Inspection limits</summary><ul>{asArray(assessment.coverage?.limits).map((row, i) => <li key={'gap-'+i}>{String(row)}</li>)}{asArray(assessment.limitations || assessment.limits).map((row, i) => <li key={i}>{String(typeof row === 'string' ? row : row.reason || row.id || 'Unresolved inspection')}</li>)}</ul></details>
+    </section>;
+}
+
+function AssuranceAssessment({ assessment }) {
+    const [page, setPage] = useState(0);
+    if (!assessment) return <section><h3>Standards evidence review</h3><p>Not assessed in this report. Run a fresh scan for current evidence mapping.</p></section>;
+    const rows = asArray(assessment.controls), selectedPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 10) - 1));
+    return <section data-assurance-assessment="true" className="standards-evidence-panel my-4">
+        <h3>Standards evidence review</h3><p>Available evidence and outstanding verification are mapped to published guidance. This is not a compliance certificate.</p>
+        <details><summary>Framework versions and publication status</summary><ul>{asArray(assessment.frameworks).map((row, i) => <li key={i}>{String(row.id)} · {String(row.version || 'version not specified')} · {String(row.publication_status || row.status || 'unknown')}</li>)}</ul></details>
+        <div className="standards-table-scroll" role="region" aria-label="Standards evidence table; scroll horizontally for additional columns" tabIndex={0}><table className="standards-evidence-table"><caption>Standards controls and evidence still needed</caption><thead><tr><th scope="col">Control</th><th scope="col">Evidence state</th><th scope="col">Still needed</th></tr></thead><tbody>
+            {rows.slice(selectedPage * 10, selectedPage * 10 + 10).map((row, i) => <tr key={i}><td className="break-words">{String(row.title || row.id)}<small className="block">{String(row.framework)} {String(row.reference || '')}</small></td><td>{String(row.status || 'unknown')}</td><td className="break-words">{asArray(row.missing_evidence).map(String).join('; ') || 'Review the cited scope and supporting evidence in the detailed report.'}</td></tr>)}
+        </tbody></table></div>
+        <ScanPageControls page={selectedPage} total={rows.length} size={10} onChange={setPage} label="Standards evidence pages" />
+        <p>{rows.length} controls. Full evidence is retained in the detailed report and JSON export.</p>
+    </section>;
+}
 
 function ScanPageControls({ page, total, size, onChange, label }) {
     if (total <= size) return null;
@@ -2017,6 +2121,12 @@ function ArchitectureViews({ result, onOpenFile, onAddToPlayground, buildInfo })
 const ORG_POLICY_MAX_CHARS = 131072;
 const ORG_POLICY_DOC_URL = 'https://github.com/Mr-GraphnStaff/Injecticide/blob/master/docs/org-policy.md';
 const ORG_POLICY_REQUIREMENTS = [
+    {id: 'no_local_network', title: 'No local network access', when: {extension_permission: ['localNetwork', 'loopbackNetwork']},
+        requirement: 'Extensions must not request access to the local network or loopback services.'},
+    {id: 'no_device_access', title: 'No camera, microphone or location', when: {extension_permission: ['camera', 'microphone', 'geolocation']},
+        requirement: 'Extensions must not request camera, microphone or location access.'},
+    {id: 'remote_skill_integrity', title: 'Require captured skill integrity', when: {all: [{extension_surface: 'remote_skill'}, {required_evidence: 'remote_skill_integrity'}]},
+        requirement: 'Captured remote skills require consistent manifests and verified captured resource bytes.'},
     {id: 'no_scripts', title: 'No packaged scripts', when: {packaged_script: true},
         requirement: 'Packaged script files and observed embedded scripts are prohibited, whether invoked or not.'},
     {id: 'no_credentials', title: 'No stored credentials', when: {finding: 'hardcoded_secret'},
@@ -2913,7 +3023,7 @@ function App({ onBack, onNavigate, buildInfo }) {
                                     <div className="space-y-3">
                                         <label className="block" htmlFor="skill-runtime">Target runtime</label>
                                         <select id="skill-runtime" name="target_runtime" value={skillRuntime} disabled={isScanningSkill} onChange={e => { setSkillRuntime(e.target.value); resetSkillScanState(); }} className="w-full bg-gray-900 border border-gray-600 rounded p-2">
-                                            {['auto', 'generic', 'claude-code', 'claude-upload', 'openai', 'openai-mcp-import', 'copilot', 'gemini', 'cursor', 'cascade', 'kiro', 'openclaw'].map(runtime => <option key={runtime} value={runtime}>{runtime === 'auto' ? 'Detect format automatically' : runtime === 'openai-mcp-import' ? 'OpenAI MCP skill import' : runtime}</option>)}
+                                            {['auto', 'generic', 'claude-code', 'claude-upload', 'claude-api', 'claude-cowork', 'codex', 'chatgpt', 'openai', 'openai-mcp-import', 'copilot', 'gemini', 'cursor', 'cascade', 'kiro', 'openclaw'].map(runtime => <option key={runtime} value={runtime}>{runtime === 'auto' ? 'Detect format automatically' : runtime === 'openai-mcp-import' ? 'OpenAI MCP skill import (legacy profile)' : runtime}</option>)}
                                         </select>
                                         <details className="org-policy-input" ref={orgPolicyDetails}>
                                             <summary>Organization AI policy (optional){orgPolicy.trim() ? (orgPolicyNotice ? ' · needs fixing' : ' · policy loaded') : ''}</summary>
@@ -3087,8 +3197,10 @@ function App({ onBack, onNavigate, buildInfo }) {
                                                 title="Applies the supplied company policy separately; the scanner verdict stays unchanged"
                                                 onClick={() => downloadProcessFile(formatOrganizationPolicyMarkdown(skillScanResult, buildInfo), scanDownloadName(skillScanResult, buildInfo, 'report-organization-policy', 'md'), 'text/markdown;charset=utf-8')}>Export organization policy report (.md)</button>
                                             <button type="button" onClick={downloadSkillScanJson}>Download full data (JSON)</button>
-                                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase tracking-wide ${skillScanResult.summary.total_findings > 0 ? 'bg-red-600/40 text-red-200' : 'bg-green-600/30 text-green-200'}`}>
-                                                {skillScanResult.summary.total_findings > 0 ? 'Static findings to review' : 'No static findings'}
+                                            {skillScanResult.inventory_bom && <button type="button" title="File inventory with observed hashes; model dependencies and publisher provenance are not inferred"
+                                                onClick={() => downloadProcessFile(skillScanResult.inventory_bom, scanDownloadName(skillScanResult, buildInfo, 'inventory-cyclonedx', 'json'), 'application/json')}>Export file inventory (CycloneDX)</button>}
+                                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase tracking-wide ${skillScanResult.summary.total_findings > 0 ? 'bg-red-600/40 text-red-200' : skillScanResult.coverage?.status === 'partial' ? 'bg-yellow-600/30 text-yellow-100' : 'bg-green-600/30 text-green-200'}`}>
+                                                {skillScanResult.summary.total_findings > 0 ? 'Static findings to review' : skillScanResult.coverage?.status === 'partial' ? 'Incomplete inspection' : 'No static findings'}
                                             </span>
                                         </div>
                                     </div>
@@ -3228,6 +3340,8 @@ function App({ onBack, onNavigate, buildInfo }) {
                                             {skillScanResult.package_analysis && <PackageScanOverview result={skillScanResult} />}
                                         </>,
                                         standards: <>
+                                            <AssuranceAssessment assessment={skillScanResult.assurance_assessment} />
+                                            <ExtensionSecurity assessment={skillScanResult.extension_security} portable={skillScanResult.package_analysis?.portable_components} onOpenFile={openReaderFile} />
                                             <StandardsAssessment assessment={skillScanResult.standards_assessment} />
                                             <OfficialValidatorResults results={skillScanResult.official_validator_results} />
                                             <VendorVerification evidence={skillScanResult.vendor_verification} />

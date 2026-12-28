@@ -1,29 +1,29 @@
 {
-  "catalog_version": "2026-10-19",
-  "last_reviewed": "2026-10-19",
+  "catalog_version": "2026-12-28",
+  "last_reviewed": "2026-12-28",
   "scope": "package adapters, execution evidence, coverage and governance; baseline rule review dates remain separate",
   "sources": [
     {
       "id": "S01",
       "title": "Agent Skills specification",
-      "url": "https://agentskills.io/specification",
+      "url": "https://agentskills.io/specification.md",
       "source_type": "standard",
-      "reviewed_on": "2026-10-19",
+      "reviewed_on": "2026-12-28",
       "verification": "primary_page_opened_and_relevant_sections_reviewed",
       "supports": "Frontmatter, optional metadata, experimental allowed-tools",
       "review_scope": "relevant_documentation_sections",
-      "snapshot_sha256": null
+      "snapshot_sha256": "acbdc4d59714f24ec5a47031c9ea1e55c7f7074388406dbf5a11135f7d95b788"
     },
     {
       "id": "S02",
-      "title": "Agent Plugins 1.0 specification",
+      "title": "Agent Plugins 1.1 specification",
       "url": "https://agent-plugins.org/specification",
       "source_type": "standard",
-      "reviewed_on": "2026-10-19",
+      "reviewed_on": "2026-12-28",
       "verification": "primary_page_opened_and_relevant_sections_reviewed",
-      "supports": "Portable manifest, component discovery, MCP, containment, runtime contract",
+      "supports": "Versioned portable manifest, components, hooks, containment and runtime contract",
       "review_scope": "relevant_documentation_sections",
-      "snapshot_sha256": null
+      "snapshot_sha256": "552e1d84174aed8e827a2b912b0e6813b85627185e8fdfc485a3f3f29766d42d"
     },
     {
       "id": "S03",
@@ -61,35 +61,35 @@
     {
       "id": "S06",
       "title": "Claude Code skill reference",
-      "url": "https://code.claude.com/docs/en/skills",
+      "url": "https://code.claude.com/docs/en/skills.md",
       "source_type": "vendor_documentation",
-      "reviewed_on": "2026-10-19",
+      "reviewed_on": "2026-12-28",
       "verification": "primary_page_opened_and_relevant_sections_reviewed",
       "supports": "Runtime-specific frontmatter and permission semantics",
       "review_scope": "relevant_documentation_sections",
-      "snapshot_sha256": null
+      "snapshot_sha256": "d6488dd722900ad86c403c8e276a272e35220aab835ab2060ca97d9398c1a999"
     },
     {
       "id": "S07",
       "title": "Claude Code plugin manifest reference",
-      "url": "https://code.claude.com/docs/en/plugins-reference",
+      "url": "https://code.claude.com/docs/en/plugins/manifest-reference.md",
       "source_type": "vendor_documentation",
-      "reviewed_on": "2026-10-19",
+      "reviewed_on": "2026-12-28",
       "verification": "primary_page_opened_and_relevant_sections_reviewed",
       "supports": "Optional manifest, paths, hooks, MCP and LSP declarations",
       "review_scope": "relevant_documentation_sections",
-      "snapshot_sha256": null
+      "snapshot_sha256": "810522eed10918082f33ca524fbce618fc5940e7260e3b7675858d6cdabfcd2f"
     },
     {
       "id": "S08",
       "title": "OpenAI skill authoring",
-      "url": "https://learn.chatgpt.com/docs/build-skills",
+      "url": "https://learn.chatgpt.com/docs/build-skills.md",
       "source_type": "vendor_documentation",
-      "reviewed_on": "2026-10-19",
+      "reviewed_on": "2026-12-28",
       "verification": "primary_page_opened_and_relevant_sections_reviewed",
       "supports": "Agent Skills with agents/openai.yaml",
       "review_scope": "relevant_documentation_sections",
-      "snapshot_sha256": null
+      "snapshot_sha256": "b36d017d3951cd90e694ca4ad9a35b043d235f1eb3d38416abf5a63a6f756c92"
     },
     {
       "id": "S09",

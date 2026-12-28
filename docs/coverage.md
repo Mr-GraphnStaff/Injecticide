@@ -1,8 +1,34 @@
 # What the scanner covers
 
-This table shows, by threat type, what Injecticide's static scanner detects. It
-covers the source tree at release 0.16.0 preparation (base commit 1b039ed plus
-the 0.16.0 labels). Plain-English names for every finding id are in
+The December 2026 refresh adds version-aware portable hook inspection,
+extension permissions and CSP declaration inventory, captured remote-skill
+inspection, three-valued extension policy conditions, and standards evidence
+mapping. Each scan reports its actual coverage and exact engine fingerprint.
+See [the refresh record](standards-refresh-2026-12.md) for the current additions
+and verification. These checks do not establish runtime enforcement.
+
+## Current standards refresh coverage (0.20.0)
+
+| Surface | Supported assessment | Remaining evidence needed |
+| --- | --- | --- |
+| Agent Plugins 1.0 and 1.1 | Pinned local schemas, contained component paths, portable hooks, MCP declarations and inline OpenAI extensions | Host installation, supported host version and actual hook execution |
+| Vendor skill formats | Separate generic, Codex, ChatGPT, Claude Code, Claude API and Claude Cowork profiles; sourced metadata and upload constraints | Native acceptance and requirements whose current source is unavailable or unsupported |
+| MCP Apps and OpenAI UI extensions | Literal CSP, declared permissions, tool visibility and supplied local extension configuration | Host grants, user consent, live browser isolation and enforcement |
+| Captured remote skills | Offline manifest, digest, size and frontmatter consistency; verified text enters existing static detectors | Server authentication, capture completeness, binary behavior and live MCP interoperability |
+| Artifacts and WebMCP | Static observations of supported literal declarations and capability surfaces | Dynamic JavaScript, browser execution, generated artifacts and application behavior |
+| Organization policy | Conditions for observed extension surfaces, permission requests and required evidence; unknown mandatory evidence requires review | Organization authorization decisions and deployment-specific controls |
+| Framework evidence | Source-cited mappings with publication status and explicit manual/runtime responsibilities | Complete system assessment and independent conformance decisions |
+| Supply-chain documents | Bounded structural recognition of supplied CycloneDX, SPDX and SLSA declarations; deterministic CycloneDX 1.7 measured-file export | Issuer authenticity, signatures, resolved dependencies, model lineage and document completeness |
+
+Every bounded inspection reports limits. Missing evidence, parse failures,
+truncation and opaque content cannot establish that a package or deployment is
+safe. Framework mappings describe evidence requirements, not certification.
+
+## Historical detector inventory
+
+The detector table below is the retained **0.16.0 historical coverage inventory**
+(base commit 1b039ed plus the 0.16.0 labels), not a current certification or
+exhaustive claim about 0.20.0. Plain-English names for every finding id are in
 `skill_sandbox/rules/finding-labels.json`.
 
 Status meanings:

@@ -19,8 +19,10 @@ MAX_TEXT = 128 * 1024
 MAX_PREVIEW = 512 * 1024
 MAX_RATIO = 200
 OPENAI_MAX_FILE_BYTES = 25_000_000
+OPENAI_MAX_ARCHIVE_BYTES = 50_000_000
+OPENAI_MAX_FILES = 500
 CLAUDE_MAX_TOTAL_BYTES = 30_000_000
-PROFILES = frozenset(('generic-agent-skills', 'claude-ai', 'claude-code', 'claude-api', 'openai-codex', 'openai-api', 'gemini-cli'))
+PROFILES = frozenset(('generic-agent-skills', 'claude-ai', 'claude-code', 'claude-api', 'claude-cowork', 'openai-codex', 'openai-chatgpt', 'openai-api', 'gemini-cli'))
 SOURCES = [
  {'title': 'Agent Skills specification', 'url': 'https://agentskills.io/specification'},
  {'title': 'Claude custom skills', 'url': 'https://support.claude.com/en/articles/12512198-how-to-create-custom-skills'},
@@ -289,12 +291,14 @@ def _mapping(loader, node):
     return result
 _UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
 
-def _frontmatter(content: bytes) -> tuple[dict, str]:
+def _frontmatter(content: bytes, *, allow_plain=False) -> tuple[dict, str]:
     if len(content) > MAX_TEXT:
         raise PackageEditError('SKILL.md exceeds the 128 KiB editor limit')
     text = content.decode('utf-8')
     lines = text.splitlines()
     if not lines or lines[0] != '---':
+        if allow_plain:
+            return {}, text
         raise PackageEditError('SKILL.md must begin with YAML frontmatter')
     try:
         end = lines.index('---', 1)
@@ -312,12 +316,16 @@ def _frontmatter(content: bytes) -> tuple[dict, str]:
         if isinstance(event, (yaml.events.MappingEndEvent, yaml.events.SequenceEndEvent)):
             depth -= 1
     metadata = yaml.load(raw, Loader=_UniqueLoader)
+    if metadata is None and allow_plain:
+        metadata = {}
     if not isinstance(metadata, dict):
         raise PackageEditError('Frontmatter must be a mapping')
     return metadata, '\n'.join(lines[end + 1:])
 
 def _validate(files: dict[str, bytes], root: str, profile: str, removed: set[str]) -> dict:
-    result = {'status': 'pass', 'target_profile': profile, 'errors': [], 'warnings': [], 'sources': SOURCES}
+    result = {'status': 'pass', 'target_profile': profile, 'errors': [], 'warnings': [], 'sources': SOURCES,
+              'profile_reviewed_on': '2026-12-28' if profile != 'gemini-cli' else '2026-11-10',
+              'scope': 'Local archive safety and selected documented destination constraints; installation, runtime behavior and tenant approval are unverified.'}
     def issue(kind, code, message, source=0, path=None):
         if len(result[kind]) >= MAX_ENTRIES:
             return
@@ -330,40 +338,67 @@ def _validate(files: dict[str, bytes], root: str, profile: str, removed: set[str
         issue('errors', 'missing_skill', 'SKILL.md cannot be removed')
     else:
         try:
-            metadata, body = _frontmatter(files[skill])
+            metadata, body = _frontmatter(files[skill], allow_plain=profile == 'claude-code')
         except (PackageEditError, yaml.YAMLError, UnicodeError, RecursionError) as error:
             issue('errors', 'frontmatter', str(error), path=skill)
         else:
             name = metadata.get('name')
             description = metadata.get('description')
             normalized_name = unicodedata.normalize('NFKC', name) if isinstance(name, str) else ''
-            if (not normalized_name or len(normalized_name) > 64
-                or normalized_name != normalized_name.lower()
-                or not all(c.isalnum() or c == '-' for c in normalized_name)
-                or normalized_name.startswith('-') or normalized_name.endswith('-') or '--' in normalized_name):
-                issue('errors', 'name', 'Name must be 1-64 lowercase alphanumeric characters with single internal hyphens')
-            elif name != root:
-                issue('errors', 'root_name', 'Root folder must exactly match frontmatter name')
-            if not isinstance(description, str) or not description.strip() or len(description) > 1024:
-                issue('errors', 'description', 'Description must be a nonempty string of at most 1024 characters')
+            if profile == 'claude-code':
+                # Claude Code's host profile differs from the portable upload
+                # contract: fields are optional, names can override directory
+                # names, and absent descriptions fall back to body content.
+                # Source: https://code.claude.com/docs/en/skills , reviewed 2026-12-28.
+                if name is not None and not isinstance(name, str):
+                    issue('warnings', 'claude_code_name', 'Non-string name is preserved; the host command name and fallback were not verified', 3)
+                if description is not None and not isinstance(description, str):
+                    issue('warnings', 'claude_code_description', 'Non-string description is preserved; host fallback was not verified', 3)
+                listing = sum(len(metadata[field]) for field in ('description', 'when_to_use') if isinstance(metadata.get(field), str))
+                if listing > 1536:
+                    issue('warnings', 'claude_code_listing', 'Combined description and when_to_use exceed the documented 1536-character listing cap; this is truncation guidance, not an upload rejection', 3)
+            else:
+                if (not normalized_name or len(normalized_name) > 64
+                    or normalized_name != normalized_name.lower()
+                    or not all(c.isalnum() or c == '-' for c in normalized_name)
+                    or normalized_name.startswith('-') or normalized_name.endswith('-') or '--' in normalized_name):
+                    issue('errors', 'name', 'Name must be 1-64 lowercase alphanumeric characters with single internal hyphens')
+                elif name != root:
+                    issue('errors', 'root_name', 'Root folder must exactly match frontmatter name')
+                if not isinstance(description, str) or not description.strip() or len(description) > 1024:
+                    issue('errors', 'description', 'Description must be a nonempty string of at most 1024 characters')
             compatibility = metadata.get('compatibility')
             if compatibility is not None and (not isinstance(compatibility, str) or not 1 <= len(compatibility) <= 500):
                 issue('errors', 'compatibility', 'Compatibility must be a string of 1 to 500 characters')
             meta = metadata.get('metadata')
             if meta is not None and (not isinstance(meta, dict)
-                or any(not isinstance(k, str) or not isinstance(v, str) for k, v in meta.items())):
-                issue('errors', 'metadata', 'Metadata must map strings to strings')
+                or profile != 'claude-code' and any(not isinstance(k, str) or not isinstance(v, str) for k, v in meta.items())):
+                issue('errors', 'metadata', 'Metadata must be a mapping' if profile == 'claude-code' else 'Metadata must map strings to strings')
+            if 'version' in metadata or isinstance(meta, dict) and 'version' in meta and not isinstance(meta['version'], str):
+                issue('errors', 'version_declaration', 'Injecticide requires optional skill versions to be strings at metadata.version; this is a local declaration policy, not a runtime certification')
             for field in ('license', 'allowed-tools'):
-                if field in metadata and not isinstance(metadata[field], str):
+                host_list = profile == 'claude-code' and field == 'allowed-tools' and isinstance(metadata.get(field), list) and all(isinstance(v, str) for v in metadata[field])
+                if field in metadata and not isinstance(metadata[field], str) and not host_list:
                     issue('errors', 'field_type', field + ' must be a string')
             portable = {'name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools'}
             extra = sorted(set(metadata) - portable)
-            if extra and profile != 'claude-code':
-                issue('errors' if profile in ('generic-agent-skills', 'claude-ai', 'claude-api') else 'warnings', 'extra_frontmatter',
-                      'Additional frontmatter is preserved; target support is unverified: ' + ', '.join(extra))
-            if profile == 'claude-ai' and isinstance(description, str) and len(description) > 200:
-                issue('warnings', 'claude_ai_description',
-                      'Claude.ai help specifies 200 characters while API documentation specifies 1024; shorten for Claude.ai compatibility', 1)
+            code_fields = {'when_to_use', 'argument-hint', 'arguments', 'disable-model-invocation', 'user-invocable',
+                           'disallowed-tools', 'model', 'effort', 'context', 'agent', 'background', 'hooks', 'paths', 'shell'}
+            if profile == 'claude-code':
+                unknown = sorted(set(extra) - code_fields)
+                if unknown:
+                    issue('warnings', 'extra_frontmatter', 'Unrecognized Claude Code fields are preserved; current host documentation says unknown fields are ignored: ' + ', '.join(unknown), 3)
+            elif extra:
+                # Current Claude help mentions dependencies, while Claude Code's
+                # cross-product table restricts uploads to six portable fields.
+                # Preserve that source conflict instead of inventing acceptance.
+                conflict = 'dependencies' in extra and profile in ('claude-ai', 'claude-cowork')
+                if conflict:
+                    issue('warnings', 'vendor_frontmatter_conflict', 'Official Claude help lists dependencies but the cross-product upload table permits only six portable fields; acceptance is unknown and was not tested', 1)
+                remaining = [field for field in extra if not (conflict and field == 'dependencies')]
+                if remaining:
+                    issue('errors' if profile in ('generic-agent-skills', 'claude-ai', 'claude-api', 'claude-cowork', 'openai-api') else 'warnings', 'extra_frontmatter',
+                          'Additional frontmatter is preserved; selected documented profile does not establish support: ' + ', '.join(remaining))
             if profile == 'claude-api':
                 if isinstance(name, str) and any(x in name for x in ('anthropic', 'claude')):
                     issue('errors', 'reserved_name', 'Claude API disallows reserved name words anthropic and claude', 2)
@@ -378,10 +413,12 @@ def _validate(files: dict[str, bytes], root: str, profile: str, removed: set[str
         issue('errors', 'claude_size', 'Claude API requires total uncompressed package size below 30 MB', 2)
     if profile == 'openai-api' and any(len(content) > OPENAI_MAX_FILE_BYTES for content in files.values()):
         issue('errors', 'openai_file_size', 'OpenAI API permits at most 25 MB per uncompressed file', 4)
-    if profile in ('claude-code', 'openai-codex', 'gemini-cli'):
-        source = {'claude-code': 3, 'openai-codex': 5, 'gemini-cli': 7}[profile]
+    if profile == 'openai-api' and len(files) > OPENAI_MAX_FILES:
+        issue('errors', 'openai_file_count', 'OpenAI API permits at most 500 files per skill version', 4)
+    if profile in ('claude-code', 'openai-codex', 'openai-chatgpt', 'claude-cowork', 'gemini-cli'):
+        source = {'claude-code': 3, 'openai-codex': 5, 'openai-chatgpt': 5, 'claude-cowork': 1, 'gemini-cli': 7}[profile]
         issue('warnings', 'install_unverified',
-              'Archive structure checked; installation and execution in the selected CLI have not been verified', source)
+              'Archive structure checked; installation and execution in the selected destination have not been verified', source)
     for path, content in files.items():
         if not path.lower().endswith('.md'):
             continue
@@ -449,7 +486,7 @@ def build_package(data: bytes, filename: str, changes: list, target_profile: str
     validation = _validate(files, root, target_profile, removed)
     if validation['errors']:
         raise PackageEditError('Package validation failed', validation)
-    if output_format == 'skill' and target_profile in ('claude-ai', 'claude-api', 'openai-api'):
+    if output_format == 'skill' and target_profile in ('claude-ai', 'claude-api', 'claude-cowork', 'openai-api'):
         validation['warnings'].append({'code': 'documented_zip_upload', 'message': 'This destination documents ZIP uploads. The .skill file is ZIP-format, but direct acceptance of this extension was not tested; choose .zip for its documented upload path.', 'source': SOURCES[4 if target_profile == 'openai-api' else 2 if target_profile == 'claude-api' else 1]['url']})
         validation['status'] = 'warn'
     # Keep ordinary executable-script behavior while stripping privileged bits.
@@ -470,6 +507,10 @@ def build_package(data: bytes, filename: str, changes: list, target_profile: str
             entry.compress_type = zipfile.ZIP_STORED
             archive.writestr(entry, content)
     package = output.getvalue()
+    if target_profile == 'openai-api' and len(package) > OPENAI_MAX_ARCHIVE_BYTES:
+        validation['errors'].append({'code': 'openai_archive_size', 'message': 'Actual rebuilt ZIP exceeds the documented OpenAI API 50 MB upload limit', 'source': SOURCES[4]['url']})
+        validation['status'] = 'fail'
+        raise PackageEditError('Package validation failed', validation)
     if len(package) > MAX_ARCHIVE:
         raise PackageEditError('Edited archive exceeds output size limit')
     return {'bytes': package, 'filename': root + '.' + output_format, 'sha256': _sha(package), 'validation': validation, 'changes': summary}
