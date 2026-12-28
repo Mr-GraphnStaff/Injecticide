@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import json
 import socket
+import os
+import sqlite3
 from unittest.mock import MagicMock
 from pathlib import Path
 
@@ -15,6 +17,90 @@ from research_mcp.apis import github_releases
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://example.org/docs/skills"
+
+
+def test_catalog_sqlite_default_and_invalid_journal_mode(tmp_path, monkeypatch):
+    monkeypatch.delenv("RESEARCH_SQLITE_JOURNAL_MODE", raising=False)
+    config = tmp_path / "journal-sources.json"
+    config.write_text(json.dumps({"sources": [{"id": "test", "seeds": [URL], "scopes": [URL]}]}))
+    catalog = Catalog(tmp_path / "journal.sqlite", config)
+    with catalog.db() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    monkeypatch.setenv("RESEARCH_SQLITE_JOURNAL_MODE", "off; VACUUM")
+    with pytest.raises(ValueError, match="journal mode"):
+        Catalog(tmp_path / "invalid.sqlite", config)
+    assert not (tmp_path / "invalid.sqlite").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="WAL concurrency requires a native local filesystem, not the Windows SMB checkout")
+def test_catalog_wal_reads_during_writer_and_preserves_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_SQLITE_JOURNAL_MODE", "wal")
+    # Fault-inject guard acceptance to exercise locking on the native filesystem.
+    # This does not upgrade this test host's SQLite or certify its WAL-reset fix;
+    # the separate candidate-image test verifies the actual patched runtime.
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 55, 0))
+    config = tmp_path / "wal-sources.json"
+    config.write_text(json.dumps({"sources": [{"id": "test", "seeds": [URL], "scopes": [URL]}]}))
+    catalog = Catalog(tmp_path / "wal.sqlite", config)
+    page = catalog.due_pages("test", 1)[0]
+    catalog.record(page, Response(URL, 200, {"content-type": "text/plain"}, b"retained"), "retained", [])
+    with catalog.db() as writer:
+        writer.execute("BEGIN EXCLUSIVE")
+        writer.execute("UPDATE pages SET error='pending' WHERE source='test'")
+        with catalog.db() as reader:
+            assert reader.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            size = reader.execute("PRAGMA page_size").fetchone()[0]
+            assert reader.execute("PRAGMA max_page_count").fetchone()[0] == 268435456 // size
+            assert reader.execute("SELECT error FROM pages").fetchone()[0] is None
+            assert reader.execute("SELECT body FROM snapshots").fetchone()[0] == b"retained"
+    with catalog.db() as reader:
+        reader.execute("BEGIN")
+        assert reader.execute("SELECT body FROM snapshots").fetchone()[0] == b"retained"
+        catalog.failure(page, ValueError("synthetic redirect error"))
+    reopened = Catalog(catalog.path, config)
+    with reopened.db() as db:
+        assert db.execute("SELECT count(*) FROM snapshots").fetchone()[0] == 1
+        assert db.execute("SELECT error FROM pages").fetchone()[0]
+        assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        assert db.execute("PRAGMA max_page_count").fetchone()[0] == 268435456 // db.execute("PRAGMA page_size").fetchone()[0]
+
+
+def test_catalog_closes_connection_when_setup_pragma_is_locked(monkeypatch):
+    class LockedConnection:
+        closed = False
+        def execute(self, statement):
+            raise sqlite3.OperationalError("database is locked")
+        def close(self):
+            self.closed = True
+    connection = LockedConnection()
+    monkeypatch.setattr("research_mcp.catalog.sqlite3.connect", lambda *args, **kwargs: connection)
+    catalog = object.__new__(Catalog)
+    catalog.path = Path("unused.sqlite")
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        with catalog.db():
+            pytest.fail("Failed setup must not yield a connection")
+    assert connection.closed
+
+
+@pytest.mark.parametrize("version", [(3, 46, 1), (3, 51, 2), (3, 50, 6), (3, 44, 5), (3, 49, 9)])
+def test_catalog_wal_rejects_unverified_sqlite_before_database_change(tmp_path, monkeypatch, version):
+    monkeypatch.setenv("RESEARCH_SQLITE_JOURNAL_MODE", "wal")
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", version)
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: pytest.fail("Guard must reject before opening the database"))
+    with pytest.raises(ValueError, match="WAL-reset fix"):
+        Catalog(tmp_path / "not-created.sqlite", tmp_path / "not-read.json")
+    assert not (tmp_path / "not-created.sqlite").exists()
+
+
+@pytest.mark.parametrize("version", [(3, 51, 3), (3, 55, 0), (3, 50, 7), (3, 50, 8), (3, 44, 6), (3, 44, 7)])
+def test_catalog_wal_accepts_official_fixed_lineages(tmp_path, monkeypatch, version):
+    monkeypatch.setenv("RESEARCH_SQLITE_JOURNAL_MODE", "wal")
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", version)
+    # A nonexistent config establishes that the version guard accepted without
+    # changing journal mode or exercising WAL on the Windows SMB checkout.
+    with pytest.raises(FileNotFoundError):
+        Catalog(tmp_path / "not-created.sqlite", tmp_path / "missing.json")
+    assert not (tmp_path / "not-created.sqlite").exists()
 
 
 @pytest.fixture

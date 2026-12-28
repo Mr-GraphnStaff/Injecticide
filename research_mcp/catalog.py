@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -26,6 +27,18 @@ def active_page(source: dict, url: str) -> bool:
 class Catalog:
     def __init__(self, path: Path, config: Path):
         self.path = path
+        journal_mode = os.environ.get("RESEARCH_SQLITE_JOURNAL_MODE", "delete").lower()
+        if journal_mode not in {"delete", "wal"}:
+            raise ValueError("Research SQLite journal mode must be delete or wal")
+        # SQLite's published WAL-reset fixes: sqlite.org/wal.html section 11.
+        # Unknown vendor backports cannot establish safety from a version alone.
+        version = sqlite3.sqlite_version_info
+        if journal_mode == "wal" and not (
+            version >= (3, 51, 3)
+            or (3, 50, 7) <= version < (3, 51, 0)
+            or (3, 44, 6) <= version < (3, 45, 0)
+        ):
+            raise ValueError("WAL requires a verified SQLite WAL-reset fix: 3.51.3+, 3.50.7 or 3.44.6 maintenance lineage")
         sources = json.loads(config.read_text(encoding="utf-8"))["sources"]
         if not sources or len(sources) > 100:
             raise ValueError("Configure between 1 and 100 sources")
@@ -60,6 +73,11 @@ class Catalog:
             self.sources[sid] = source
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
+            # Explicit operator choice, applied only at startup. WAL requires a
+            # local filesystem; never enable it on an SMB/NFS database path.
+            actual_mode = db.execute("PRAGMA journal_mode=" + journal_mode).fetchone()[0]
+            if actual_mode.lower() != journal_mode:
+                raise RuntimeError("Research SQLite journal mode was not applied")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS pages (
                     source TEXT NOT NULL, url TEXT NOT NULL, checked TEXT,
@@ -82,11 +100,12 @@ class Catalog:
     @contextmanager
     def db(self):
         db = sqlite3.connect(self.path, timeout=5)
-        db.row_factory = sqlite3.Row
-        # Cap the database at 256 MiB; snapshots are independently bounded/pruned.
-        page_size = db.execute("PRAGMA page_size").fetchone()[0]
-        db.execute(f"PRAGMA max_page_count={268435456 // page_size}")
         try:
+            db.row_factory = sqlite3.Row
+            # This bound is connection-local, including WAL connections. Keep
+            # setup inside finally protection: a busy PRAGMA must not leak it.
+            page_size = db.execute("PRAGMA page_size").fetchone()[0]
+            db.execute(f"PRAGMA max_page_count={268435456 // page_size}")
             with db:
                 yield db
         finally:

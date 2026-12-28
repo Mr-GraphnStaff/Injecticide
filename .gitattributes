@@ -1,5 +1,6 @@
 *.png binary
 *.ico binary
+deploy/pi/injecticide-deploy text eol=lf
 # Preserve reviewed upstream bytes and whitespace for integrity verification.
 skill_sandbox/vendor_validators/** -text -whitespace
 research_mcp/reference_docs/agent-skills/*.txt -text -whitespace

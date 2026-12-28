@@ -79,6 +79,8 @@ services:
     environment:
       - INJECTICIDE_SCAN_FEEDBACK_ENABLED=1
       - INJECTICIDE_RESEARCH_LLM_ENABLED=0
+      # This named /data volume is local; WAL is unsuitable for network filesystems.
+      - RESEARCH_SQLITE_JOURNAL_MODE=wal
       - RESEARCH_INBOX_DIR=/research-inbox
       - RESEARCH_INTERVAL_SECONDS=${INJECTICIDE_RESEARCH_INTERVAL_SECONDS:-86400}
       - RESEARCH_PAGE_BUDGET=${INJECTICIDE_RESEARCH_PAGE_BUDGET:-150}

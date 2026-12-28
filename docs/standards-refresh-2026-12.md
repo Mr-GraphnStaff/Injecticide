@@ -1,8 +1,8 @@
 # Standards and vendor compatibility refresh — December 28, 2026
 
-This is the implementation and verification record for the owner-authorized
-standards refresh. It describes candidate source; it is not a production release
-or a certification. Detailed test results are recorded after execution.
+This records implementation and verification of the owner-authorized standards
+refresh. Production status is established by the release pipeline and live
+acceptance receipts, not this document alone. It is not a certification.
 
 ## Required outcomes
 
@@ -40,6 +40,45 @@ The observable completion check is a deployed 0.20.0 scan through the running we
 API with the new report sections, correct scanner identity and healthy dependent
 services. A green candidate build alone does not satisfy that check. Release
 status and the concrete PR/pipeline receipts follow execution.
+
+PR #120 was accepted by the owner in chat and merged as
+`77a066406d06e56c0d35cd0fb70f9e9336908749` after CI #1263 passed 2,184 tests
+without skips and completed the container checks. During live preflight, the
+existing 0.19.4 research service was found unhealthy with repeated SQLite
+`database is locked` errors. Its database passed integrity checks and had free
+capacity; the failure was reproduced with concurrent readers/writers. The first
+production stage was held while preparing the 0.20.1 concurrency repair.
+
+The repair opts the Compose research service into WAL only on its local named
+volume. Other callers retain DELETE mode unless explicitly configured; WAL must
+not be used across a network filesystem. The per-connection 256 MiB cap and
+default SQLite durability remain. A consistent SQLite recovery snapshot is
+retained under managed `working/` before rollout. Primary behavior reference:
+[SQLite WAL concurrency and filesystem requirements](https://www.sqlite.org/wal.html).
+The base image reported SQLite 3.46.1 (`3.46.1-7+deb13u2`), without verified
+provenance for the upstream WAL-reset correction. The research image therefore
+builds official SQLite 3.55.0 amalgamation bytes, pinned to the publisher's
+SHA3-256 digest, in a separate build stage. Only the shared library reaches the
+runtime image; Python asserts the loaded version. Source and digest:
+[SQLite download page](https://www.sqlite.org/download.html). No downloaded
+build source or compiler is installed in the runtime stage.
+
+Public authenticated preflight succeeds using an existing Windows client
+certificate; requests without a certificate remain denied with HTTP 403. The
+older saved verification certificate expired on December 25 and was not renewed.
+No access policy or certificate trust configuration was changed.
+
+The 0.20.1 research module passed all 64 focused native tests without skips in
+`bcc8156370aa4348b55572f659d72b44`. Its final ARM image
+`sha256:37a1e45ae8b86f0f6eeff1dad52e1179b3a9db9ba3e571ea2c6a5088958ccd5f`
+loaded SQLite 3.55.0, preserved the main-database cap and FULL synchronous
+defaults, served concurrent reads during a writer transaction, retained an
+8 MiB BLOB, rejected a fault-injected vulnerable WAL version before DB creation,
+and read the verified existing-database backup with `quick_check=ok`. The
+runtime contained no compiler or downloaded source. Actual source ID and compile
+options are retained in managed run `f5bd6582759d42d8a877edc2c2aec257`, report
+`research-candidate-final.log`. This actual-image result is separate from the
+unit tests' explicit version-guard fault injection.
 
 ## Verification ledger
 
@@ -180,6 +219,14 @@ Supplied CycloneDX, SPDX and SLSA documents are untrusted declarations unless
 independently authenticated. No dependency resolver or issuer trust is invented.
 
 ## Primary references
+
+The 0.20.1 rollout also repairs observed research-catalog lock failures. Its
+production WAL opt-in uses the patched SQLite runtime on the local named volume.
+Rollback holds the existing deployment lock, stops catalog users, and checkpoints
+the catalog back to DELETE before starting any older image. Conversion failure
+blocks that older startup for operator recovery. Install the reviewed
+`deploy/pi/injecticide-deploy` wrapper before approving this rollout; an external
+polling observer cannot enforce the required ordering.
 
 - [Agent Plugins specification](https://agent-plugins.org/specification)
 - [OpenAI plugin development](https://developers.openai.com/plugins/build/plugins)

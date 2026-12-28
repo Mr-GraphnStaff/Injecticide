@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.1 - 2026-12-28
+
+- Repair production research database contention with an explicit WAL opt-in for
+  its local named volume. Preserve the existing DELETE default for other callers,
+  the per-connection 256 MiB database cap, stored evidence and SQLite durability.
+- Close catalog connections when setup fails, and test concurrent readers,
+  failure recording, retained data and per-connection limits.
+- Build the research runtime against checksum-pinned official SQLite 3.55.0,
+  which includes the upstream WAL-reset correction; keep build tools out of the
+  final image and verify the library actually loaded by Python.
+- Fence rollback inside the deployment lock: stop catalog users and checkpoint
+  WAL back to DELETE with the patched runtime before an older image can start.
+  A failed conversion blocks rollback and preserves the catalog for recovery.
+
 ## 0.20.0 - 2026-12-28
 
 - Refresh sourced vendor profiles and portable plugin assessment for Agent
