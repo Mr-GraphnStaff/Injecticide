@@ -75,8 +75,7 @@ DIRECTORY_TABLE_TOKENS = {"employee", "employees", "staff", "people", "person", 
 
 EMAIL_VALUE = re.compile(r"^[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)$")
 EMAIL_ANY = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
-PHONE_VALUE = re.compile(r"^\+?[\d\s().-]{7,22}(?:\s*(?:x|ext\.?)\s*\d{1,6})?$", re.I)
-SSN_VALUE = re.compile(r"^\d{3}-\d{2}-\d{4}$")
+PHONE_EXTENSION = re.compile(r"\s*(?:x|ext\.?)\s*\d{1,6}$", re.I)
 BASE64_VALUE = re.compile(r"^[A-Za-z0-9+/_-]{20,}={0,2}$")
 HEX_VALUE = re.compile(r"^(?:0x)?(?:[0-9a-fA-F]{2}){16,}$")
 URL_IN_SQL = re.compile(r"\b(?:https?|ftp|wss?)://", re.I)
@@ -337,6 +336,61 @@ def _content_class_patterns():
             for rule in SENSITIVE_DATA_RULES if rule["id"] in classes]
 
 
+@lru_cache(maxsize=2)
+def _numeric_value_pattern(detector_id):
+    """Use the same source-owned patterns as the text candidate detectors."""
+    try:
+        from .sensitive_data import SENSITIVE_DATA_RULES
+    except ImportError:
+        from sensitive_data import SENSITIVE_DATA_RULES
+    return next(rule["compiled_pattern"] for rule in SENSITIVE_DATA_RULES
+                if rule["id"] == detector_id)
+
+
+def _resource_label(column):
+    """Render explicit page/space identifier schema words for shared detectors."""
+    words = _tokens(str(column))
+    if "id" in words:
+        if "page" in words or "pages" in words:
+            return "page id"
+        elif "space" in words:
+            return "space id"
+        elif "homepage" in words:
+            return "homepage id"
+    return None
+
+
+def _typed_resource_number(value, column, pattern):
+    """Use an exact numeric schema-value span; adjacent content is not exempt."""
+    label = _resource_label(column)
+    if label is None or re.fullmatch(r"[0-9]+", value) is None:
+        return False
+    try:
+        from .sensitive_data import _is_typed_resource_value
+    except ImportError:
+        from sensitive_data import _is_typed_resource_value
+    prefix = label + "="
+    rendered = prefix + value
+    match = pattern.search(rendered, len(prefix))
+    return (match is not None and match.span() == (len(prefix), len(rendered))
+            and _is_typed_resource_value(match, rendered))
+
+
+def _phone_value(value, column=""):
+    """Classify a complete bounded number, never a date or arbitrary digit run."""
+    value = value.strip()
+    if not value or len(value) > 254:
+        return False
+    value = PHONE_EXTENSION.sub("", value).rstrip()
+    pattern = _numeric_value_pattern("pii_phone_number")
+    match = pattern.search(value)
+    # The shared lexical pattern starts with a word boundary, so its match may
+    # start just after ordinary leading '+' or '(' formatting.
+    if match is None or value[:match.start()] not in {"", "+", "(", "+("} or match.end() != len(value):
+        return False
+    return not _typed_resource_number(value, column, pattern)
+
+
 class ColumnState:
     def __init__(self, table: str, name: str, declared_type: str):
         self.name = name
@@ -370,7 +424,8 @@ class ColumnState:
             return typed_phone
         for pattern, data_class in _content_class_patterns():
             if pattern.search(value):
-                if data_class != "ssn" or not reviewed_non_ssn():
+                if data_class != "ssn" or (not reviewed_non_ssn()
+                        and not _typed_resource_number(value.strip(), self.name, pattern)):
                     self.content_classes.add(data_class)
         self.text_values += 1
         self.text_chars += len(value)
@@ -381,9 +436,11 @@ class ColumnState:
                 self.email_values += 1
                 self.emails[email.group(1).lower()] += 1
                 return
-            if SSN_VALUE.match(stripped) and not reviewed_non_ssn():
+            ssn_pattern = _numeric_value_pattern("pii_ssn")
+            if (ssn_pattern.fullmatch(stripped) and not reviewed_non_ssn()
+                    and not _typed_resource_number(stripped, self.name, ssn_pattern)):
                 self.ssns += 1
-            elif PHONE_VALUE.match(stripped) and len(re.sub(r"\D", "", stripped)) >= 7 and not corrects_data_value("pii_phone_number",value,self.name):
+            elif _phone_value(stripped, self.name) and not corrects_data_value("pii_phone_number",value,self.name):
                 self.phones += 1
 
     def finalize(self, dominant_domain: Optional[str]):
@@ -1048,7 +1105,7 @@ def _classify(analysis: DatabaseAnalysis):
         if email and email.group(1).lower() == analysis.dominant_domain and (
                 "business_contact_email" in state.classes or "manager_reference" in state.classes):
             line.bucket = "contact"
-        elif "work_phone" in state.classes and PHONE_VALUE.match(value):
+        elif "work_phone" in state.classes and _phone_value(value, state.name):
             line.bucket = "contact"
 
 
@@ -1163,6 +1220,16 @@ def _sample(observation: Dict[str, object], detector_id: str) -> str:
 
 def _detector_line_text(line, dominant_domain):
     text = mask_work_emails(line.text, dominant_domain)
+    column = str(line.citation.get("column") or "")
+    label = _resource_label(column)
+    prefix = column + "="
+    if label is not None and text.startswith(prefix):
+        value = text[len(prefix):]
+        if re.fullmatch(r"[0-9]{1,20}", value):
+            # Preserve the original schema name and the entire cell value while
+            # supplying its explicit type to the same exact-span exclusions.
+            # Formatted contacts or mixed text never enter this branch.
+            text = column + "; " + label + "=" + value
     if line.citation.get("free_space") and "@" in text:
         # Raw slack can concatenate an address and the next SQLite value.
         # Such overlong DNS labels are not valid addresses (RFC1035 section2.3.4):

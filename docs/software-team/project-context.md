@@ -1,3 +1,11 @@
+## 0.20.4 database numeric context and correction gate
+
+Database profiling and detection share the source-owned phone/SSN patterns and exact typed-resource spans. Preserve complete values and original schema names in projections; remove exactly one renderer-owned prefix before correction matching. Dates are not phone records. Unchanged correction results must retain the original finding, observations, samples and ordering.
+
+Gate revision 3 binds all source-owned cases, including real SQLite controls and protected URI/contact cases. Reject introduced actionable observations, lost protected evidence and unrelated changes. A secondary target must be explicitly declared by a negative source case and its rule actually applied. Every rule still needs its own measured improvement; fixed database cases cannot earn gain credit for separate Markdown references.
+
+Retain old correction history after integrity-checked duplicate replay. Current get/approval/delivery still require the current contract and source identity. A proposed pack, completed public research, active approval and actual per-scan application are separate evidence. Publish live rollout receipts in the release wiki after verification.
+
 # Active assignment - report accuracy and regex process 0.20.4
 
 David directed fixes, learning-loop repair, documentation, cleanup and publication

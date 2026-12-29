@@ -50,13 +50,29 @@ def _features(text):
             features.add("generic_health_policy")
     if phone and text.rstrip().endswith("\u200b") and not re.search(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069]", text.rstrip()[:-1]):
         features.add("trailing_phone_spacer")
-    page = re.compile(r"(?:https://[^\s/]+)?/wiki/(?:spaces/[^/\s]+/)?pages/\d+(?:/[^\s)\]]*)?|\b(?:confluence\s+)?page[ _-]?id\s*[:=#]?\s*\d+", re.I)
+    page = re.compile(r"(?:https://[^\s/]+)?/wiki/(?:spaces/[^/\s]+/)?pages/(?P<url_id>[0-9]+)|\b(?:confluence\s+)?page[ _-]?id\s*[:=#]?\s*(?P<field_id>[0-9]+)", re.I)
     if page.search(text):
-        remaining = page.sub("", text)
-        for match in page.finditer(text):
-            identifier = re.search(r"(?:/pages/|id\s*[:=#]?\s*)(\d+)", match[0], re.I)
-            if identifier:
-                remaining = remaining.replace("[" + identifier[1] + "]", "")
+        # A numeric Markdown label is an ID only when it belongs to this exact
+        # page link and equals the captured page ID. No global bracket removal.
+        link = re.compile(r"\[(?P<label>[0-9]+)\]\((?:https://[^\s/)]+)?/wiki/(?:spaces/[^/\s]+/)?pages/(?P<url_id>[0-9]+)(?:[/?#][^\s)]*)?\)", re.I)
+        def reference_label(match):
+            before=text[max(0,match.start()-128):match.start()]
+            phone_label=re.search(
+                r"\b(?:(?:phone|telephone|mobile|fax|tel)(?:[ _-]*number)?"
+                r"|contact(?:[ _-]*(?:phone|telephone|mobile|fax|tel))?(?:[ _-]*number)?)"
+                r"\s*[:=]\s*$",before,re.I)
+            if match["label"]!=match["url_id"] or phone_label:return match[0]
+            start=match.start("label")-match.start()
+            end=match.end("label")-match.start()
+            return match[0][:start]+match[0][end:]
+        remaining=link.sub(reference_label,text)
+        def resource_digits(match):
+            group="url_id" if match["url_id"] is not None else "field_id"
+            start=match.start(group)-match.start()
+            end=match.end(group)-match.start()
+            return match[0][:start]+match[0][end:]
+        # Retain authority, title, query, fragment and adjacent literal digits.
+        remaining=page.sub(resource_digits,remaining)
         if not re.search(r"(?:\+?1[-.\s]?)?\(?[2-9]\d{2}\)?[-.\s]?[2-9]\d{2}[-.\s]?\d{4}", remaining):
             features.add("confluence_page_id")
     return features
@@ -317,17 +333,30 @@ def apply_database_corrections(path, texts, columns, findings):
         observations=finding.get("observations",[])
         if finding.get("id") not in eligible or finding.get("count",len(observations))>len(observations) or not observations:
             result.append(finding);continue
+        pieces=[]
+        changed=False
         for observation in observations:
             number=observation.get("line")
             if type(number) is not int or not 1<=number<=len(texts):
-                result.append(dict(finding,observations=[observation],count=1));continue
-            local=_typed_data_text(texts[number-1],columns[number-1])
+                pieces.append(dict(finding,observations=[observation],count=1));continue
+            value=texts[number-1]
+            # DatabaseReader renders one value as exactly ``column=value``.
+            # Recover that value once before applying its typed column context;
+            # never split arbitrary '=' content or consume a second cell prefix.
+            prefix=str(columns[number-1])+"="
+            if isinstance(value,str) and value.startswith(prefix):
+                value=value[len(prefix):]
+            local=_typed_data_text(value,columns[number-1])
             piece=copy.deepcopy(finding)
             piece["observations"]=[dict(observation,line=1)]
             piece["count"]=1
-            for corrected in apply_corrections(path,local,[piece]):
+            corrected_pieces=apply_corrections(path,local,[piece])
+            if corrected_pieces!=[piece]:changed=True
+            for corrected in corrected_pieces:
                 for item in corrected.get("observations",[]):item["line"]=number
-                result.append(corrected)
+                pieces.append(corrected)
+        if changed:result.extend(pieces)
+        else:result.append(finding)
     return result
 
 def trusted_informational_correction(finding):
