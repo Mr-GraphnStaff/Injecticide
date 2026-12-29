@@ -10,12 +10,16 @@ from pathlib import Path
 from .correction_rules import contract_digest, load_cases
 
 SCHEMA = "injecticide.reviewed-correction.v1"
+# These corrections are now unconditional base-engine behavior. Keep their
+# contrastive cases in the gate, but never request a redundant learned override.
+BASE_ENGINE_FEATURES = {"zip_plus4": "0.20.2"}
 
 def cases():
     return {item["id"]: item for item in load_cases()}
 
 def reviewable_cases():
-    return {key: item for key, item in cases().items() if item["expected"] != "keep"}
+    return {key: item for key, item in cases().items()
+            if item["expected"] != "keep" and item["feature"] not in BASE_ENGINE_FEATURES}
 
 def record_review(folder, case_id):
     root = Path(folder)

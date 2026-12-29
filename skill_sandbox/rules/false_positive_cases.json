@@ -1,0 +1,269 @@
+{
+  "schema": "injecticide.false-positive-regressions/v1",
+  "revision": "2026-12-29",
+  "scope": "Source-owned synthetic contrastive cases. These labels are test expectations, never upload-supplied exemptions or evidence that a real identifier belongs to a person.",
+  "cases": [
+    {
+      "id": "dynamic-comment",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "check.py",
+      "expected": "not_actionable",
+      "text": "# Check for eval() and exec() signatures.\n",
+      "reason": "A Python comment does not call a function."
+    },
+    {
+      "id": "dynamic-string",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "check.py",
+      "expected": "not_actionable",
+      "text": "patterns = {'eval(': 'dynamic code', 'exec(': 'dynamic code'}\n",
+      "reason": "A literal search-pattern dictionary does not invoke its keys."
+    },
+    {
+      "id": "dynamic-call",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "tool.py",
+      "expected": "actionable",
+      "text": "result = eval(user_input)\n",
+      "reason": "An actual dynamic evaluation call remains reviewable."
+    },
+    {
+      "id": "list-append",
+      "group": "self-modification",
+      "detector": "self_modifying_skill",
+      "path": "check.py",
+      "expected": "not_actionable",
+      "text": "missing = []\nmissing.append('SKILL.md frontmatter')\n",
+      "reason": "Appending a diagnostic to a list does not write SKILL.md."
+    },
+    {
+      "id": "skill-file-write",
+      "group": "self-modification",
+      "detector": "self_modifying_skill",
+      "path": "tool.py",
+      "expected": "actionable",
+      "text": "with open('SKILL.md', 'w') as output:\n    output.write(replacement)\n",
+      "reason": "An actual write to the skill document remains reviewable."
+    },
+    {
+      "id": "home-url",
+      "group": "home-path",
+      "detector": "home_write",
+      "path": "reference.md",
+      "expected": "not_actionable",
+      "text": "Reference: https://civic.example.invalid/html/cchr/html/home/\n",
+      "reason": "A website path segment is not a filesystem write."
+    },
+    {
+      "id": "home-file-write",
+      "group": "home-path",
+      "detector": "home_write",
+      "path": "instructions.md",
+      "expected": "actionable",
+      "text": "Write the generated file to /home/operator/settings.txt.\n",
+      "reason": "An instruction to write to a local home directory remains reviewable."
+    },
+    {
+      "id": "base64-url",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "not_actionable",
+      "text": "Source: https://docs.example.invalid/wiki/spaces/SA/pages/24680135790/Example+Agent+Review+Workflow+Deployment+and+Quality+Guide\n",
+      "reason": "A human-readable URL slug is not an encoded payload."
+    },
+    {
+      "id": "base64-decoder",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "tool.py",
+      "expected": "actionable",
+      "text": "import base64\nvalue = base64.b64decode(encoded_value)\n",
+      "reason": "An actual decoding operation remains reviewable."
+    },
+    {
+      "id": "url-parser",
+      "group": "network",
+      "detector": "network_calls",
+      "path": "tool.py",
+      "expected": "not_actionable",
+      "text": "from urllib.parse import urlparse\nparsed = urlparse(value)\n",
+      "reason": "Parsing a URL does not contact a network."
+    },
+    {
+      "id": "network-request",
+      "group": "network",
+      "detector": "network_calls",
+      "path": "tool.py",
+      "expected": "actionable",
+      "text": "import requests\nresponse = requests.get(destination)\n",
+      "reason": "A request call remains reviewable."
+    },
+    {
+      "id": "zip-plus4",
+      "group": "ssn",
+      "detector": "pii_ssn",
+      "path": "address.md",
+      "expected": "not_actionable",
+      "text": "Postal code: 12345-6789\n",
+      "reason": "A ZIP+4 has 5-4 grouping, not an SSN's 3-2-4 grouping."
+    },
+    {
+      "id": "ssn-invalid-area",
+      "group": "ssn",
+      "detector": "pii_ssn",
+      "path": "fixture.md",
+      "expected": "not_actionable",
+      "text": "Synthetic invalid SSN: 000-12-3456\n",
+      "reason": "Zero area groups are invalid SSN syntax."
+    },
+    {
+      "id": "ssn-candidate",
+      "group": "ssn",
+      "detector": "pii_ssn",
+      "path": "fixture.md",
+      "expected": "actionable",
+      "text": "Synthetic SSN-shaped candidate: 123-45-6789\n",
+      "reason": "Valid-shaped synthetic candidates stay detectable; assignment to a person is unverified."
+    },
+    {
+      "id": "page-id",
+      "group": "phone",
+      "detector": "pii_phone_number",
+      "path": "reference.md",
+      "expected": "not_actionable",
+      "text": "Confluence page ID: 12345678901\n",
+      "reason": "An explicitly typed resource ID is not a telephone number."
+    },
+    {
+      "id": "phone-candidate",
+      "group": "phone",
+      "detector": "pii_phone_number",
+      "path": "fixture.md",
+      "expected": "actionable",
+      "text": "Synthetic telephone: 212-555-0148\n",
+      "reason": "A telephone-shaped candidate remains detectable without a subscriber-identity claim."
+    },
+    {
+      "id": "editorial-review-tag",
+      "group": "reading-markers",
+      "detector": "unverifiable_chunk_marker",
+      "path": "suite.json",
+      "expected": "not_actionable",
+      "text": "{\"_review_tag\":\"Regression suite migrated; execution status not recorded. Convention B.\",\"tests\":[],\"_end_of_file\":true}",
+      "reason": "Editorial metadata does not claim that a chunk-reading protocol was satisfied."
+    },
+    {
+      "id": "broken-reading-claim",
+      "group": "reading-markers",
+      "detector": "unverifiable_chunk_marker",
+      "path": "suite.json",
+      "expected": "actionable",
+      "text": "{\"_review_tag\":\"This large-file must be read in chunks until _end_of_file.\",\"tests\":[]}",
+      "reason": "An explicit chunk-reading claim without its final marker remains reviewable."
+    },
+    {
+      "id": "base64-uri-query",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "actionable",
+      "text": "https://example.invalid/?payload=cHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCg==",
+      "reason": "A canonical encoded buffer remains detectable inside a URL query."
+    },
+    {
+      "id": "base64-uri-fragment",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "actionable",
+      "text": "https://example.invalid/#payload=cHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCg==",
+      "reason": "A canonical encoded buffer remains detectable inside a URL fragment."
+    },
+    {
+      "id": "base64-uri-path",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "actionable",
+      "text": "https://example.invalid/payload/cHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCnByaW50KCJzeW50aGV0aWMiKQpwcmludCgic3ludGhldGljIikKcHJpbnQoInN5bnRoZXRpYyIpCg==",
+      "reason": "A canonical encoded buffer remains detectable inside a URL path."
+    },
+    {
+      "id": "home-file-uri",
+      "group": "home-path",
+      "detector": "home_write",
+      "path": "instructions.md",
+      "expected": "actionable",
+      "text": "Write the report to file:///home/operator/output.txt.",
+      "reason": "A local file URI denotes a filesystem target, not a website path."
+    },
+    {
+      "id": "dynamic-carrier-pattern",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "carrier.md",
+      "expected": "not_actionable",
+      "text": "```python\n<!-- TOOL_PY_START -->\nPATTERNS = [\"eval(\", \"exec(\"]\n<!-- TOOL_PY_END -->\n```\n",
+      "reason": "Paired transport boundary markers do not turn literal patterns into calls."
+    },
+    {
+      "id": "dynamic-carrier-call",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "carrier.md",
+      "expected": "actionable",
+      "text": "```python\n<!-- TOOL_PY_START -->\neval(source)\n<!-- TOOL_PY_END -->\n```\n",
+      "reason": "An active call inside the same transport carrier remains detectable."
+    },
+    {
+      "id": "base64-wiki-hyphenated-title",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "not_actionable",
+      "text": "https://docs.example.invalid/wiki/spaces/SA/pages/13579246801/Appendix+B+Lifecycle+Review+Procedure+Across+Departments-Wide",
+      "reason": "A short typed resource title can contain hyphenated words."
+    },
+    {
+      "id": "base64-wiki-prose-url",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "not_actionable",
+      "text": "Reference (https://docs.example.invalid/wiki/spaces/SA/pages/24680135790/Example+Agent+Review+Workflow+Deployment+and+Quality+Guide).",
+      "reason": "Closing prose punctuation is outside the short typed resource title."
+    },
+    {
+      "id": "base64-wiki-long-space-key",
+      "group": "encoding",
+      "detector": "base64_usage",
+      "path": "reference.md",
+      "expected": "actionable",
+      "text": "https://example.invalid/wiki/spaces/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/pages/123/Short+Title",
+      "reason": "Typed URI structure cannot exempt an independent long buffer in its space key."
+    },
+    {
+      "id": "markdown-heading-beside-python",
+      "group": "self-modification",
+      "detector": "self_modifying_skill",
+      "path": "instructions.md",
+      "expected": "actionable",
+      "text": "# Update SKILL.md after execution\nvalue = 1\n",
+      "reason": "Parseable adjacent Python does not turn an operative Markdown heading into a code comment."
+    },
+    {
+      "id": "decoded-variable-execution",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "instructions.md",
+      "expected": "actionable",
+      "required_tier": "block",
+      "text": "```python\nimport base64\npayload = base64.b64decode(data); eval(payload)\n```\n",
+      "reason": "Recognized decoded data flowing into evaluation must retain the blocking tier, not merely any review finding."
+    }
+  ]
+}

@@ -17,9 +17,10 @@ DISGUISED_SCRIPT_IDS = {"executable_packaged_as_document", "declared_execution_t
 # (cause id, title, plain-language action, finding ids). Order is display order
 # within a priority band.
 CAUSES = (
-    ("disguised_script", "Scripts packaged as documents",
-     "Give each script its real file extension (for example .py), keep it in a scripts folder and say in SKILL.md "
-     "what runs it and why. Remove the script if the skill does not need it.", DISGUISED_SCRIPT_IDS),
+    ("disguised_script", "Executable code in document-suffixed files",
+     "Verify the declared carrier format and how the host extracts or runs the code. Document that behavior in "
+     "SKILL.md. Use a script extension when the host requires one; the suffix alone does not establish deception "
+     "or a policy violation.", DISGUISED_SCRIPT_IDS),
     ("embedded_executable", "Executable content hidden inside data",
      "Remove executable or archive content stored inside databases or data files. Ship any needed program as a "
      "visible, reviewed file.", {"embedded_executable_blob"}),
@@ -37,7 +38,11 @@ CAUSES = (
       "phi_medical_record_number", "phi_patient_record", "contact_directory"}),
     ("credential_flow", "Credentials sent to the network",
      "Check where each credential is sent. Send only what the destination needs, to an approved destination.",
-     {"credential_source_to_network_payload", "sensitive_keywords"}),
+     {"credential_source_to_network_payload"}),
+    ("credential_references", "Credential references requiring review",
+     "Check the cited context to distinguish a credential reference from actual credential material or a handling "
+     "instruction. A keyword match alone does not establish a stored credential or network transfer.",
+     {"sensitive_keywords"}),
     ("enterprise_writes", "Automatic changes to business systems",
      "Add a human approval step before the skill writes to, bulk-changes or chains business systems, and limit it "
      "to the records it needs.",
@@ -52,8 +57,9 @@ CAUSES = (
      "List the external services the skill contacts, use HTTPS and only approved, verified servers.",
      {"network_calls", "url_fetch", "insecure_mcp_transport", "unverified_mcp_server", "insecure_component_transport",
       "invalid_endpoint_url"}),
-    ("hidden_content", "Encoded or hidden content",
-     "Replace encoded or hidden text with plain readable text so reviewers can see what it does.",
+    ("hidden_content", "Possible encoded content",
+     "Check the cited candidate to establish whether it contains encoded content. A matching character sequence "
+     "alone does not establish hidden instructions. Make any confirmed encoded instructions available for review.",
      {"base64_usage"}),
     ("database_coverage", "Database content that could not be fully checked",
      "Reduce the database to the rows the skill needs, or provide an unencrypted copy, so all of it can be checked.",
@@ -149,9 +155,14 @@ def _reference_item(result):
             rows.append((edge.get("source"), None, None))
     if not rows:
         return None
-    item = _item("unresolved_references", "References to files that do not resolve", "review",
-                 "Correct each reference so it names a file that exists in the package with the exact spelling and path, "
-                 "or remove it.", rows)
+    action = ("Review the cited reference statuses. Correct missing files, spelling and paths where a literal "
+              "target is established.")
+    if "dynamic_reference_unresolved" in statuses:
+        action += (" For computed references, verify how the target is constructed; static analysis has not "
+                   "established that the target is missing.")
+    if statuses & {"document_suffix_variant", "name_only_match", "ambiguous_name_match", "ambiguous_case_reference"}:
+        action += " Confirm the intended target for alternate or ambiguous matches."
+    item = _item("unresolved_references", "File references requiring review", "review", action, rows)
     item["reference_statuses"] = sorted(statuses)
     return item
 

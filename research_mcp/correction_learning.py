@@ -95,7 +95,11 @@ class CorrectionLearning:
         ids=reviewed_ids(self.signals)
         if not ids:
             return {"status":"no_reviewed_corrections","model_called":False}
-        key=hashlib.sha256(canonical({"cases":ids,"contract":contract_digest(),"learner":hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n",b"\n")).hexdigest()})).hexdigest()
+        # A proposal for an older scanner release must not suppress a new
+        # reviewed proposal indefinitely. Activation still requires the exact
+        # current scanner source hash from the independent native gate.
+        from .correction_store import SCANNER_VERSION
+        key=hashlib.sha256(canonical({"cases":ids,"contract":contract_digest(),"scanner_version":SCANNER_VERSION,"learner":hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n",b"\n")).hexdigest()})).hexdigest()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT state,attempts,lease FROM correction_jobs WHERE job_key=?",(key,)).fetchone()
@@ -119,6 +123,23 @@ class CorrectionLearning:
                 db.execute("UPDATE correction_jobs SET state='failed',lease=?,error=? WHERE job_key=?",
                            (self.clock()+3600,type(error).__name__,key))
             return {"status":"failed","error_type":type(error).__name__,"model_called":True}
+
+    def status(self):
+        """Content-free operational state; inspecting it never calls a model."""
+        from .correction_rules import feature_schema
+        from .correction_store import SCANNER_VERSION
+        from .correction_feedback import BASE_ENGINE_FEATURES
+        with self.db() as db:
+            states = dict(db.execute("SELECT state,count(*) FROM correction_jobs GROUP BY state"))
+            failures = db.execute("SELECT count(*) FROM correction_jobs WHERE error IS NOT NULL").fetchone()[0]
+        return {"schema": "injecticide.correction-learning-status/v1", "scanner_version": SCANNER_VERSION,
+                "contract_sha256": contract_digest(),
+                "reviewed_cases": reviewed_ids(self.signals), "finite_features": feature_schema(),
+                "features_fixed_in_base_engine": BASE_ENGINE_FEATURES,
+                "states": states, "jobs_with_errors": failures, "model_called": False,
+                "job_counts_scope":"all_retained_releases",
+                "automatic_engine_updates": False, "model_weights_updated": False,
+                "scope": "Only reviewed source-owned cases and finite features can produce correction proposals. New syntax classes require an engine change and regression tests."}
 
     def propose(self,ids):
         registry=reviewable_cases()
@@ -191,10 +212,12 @@ def main():
     parser.add_argument("--state",type=Path,default=Path("/data/research-worker.sqlite3"))
     parser.add_argument("--signals",type=Path,default=Path("/signals"))
     parser.add_argument("--outbox",type=Path,default=Path("/outbox"))
+    parser.add_argument("--status", action="store_true")
     args=parser.parse_args()
-    result=CorrectionLearning(args.state,args.signals,args.outbox).cycle()
+    worker = CorrectionLearning(args.state,args.signals,args.outbox)
+    result=worker.status() if args.status else worker.cycle()
     print(json.dumps(result))
-    raise SystemExit(1 if result["status"]=="failed" else 0)
+    raise SystemExit(1 if result.get("status")=="failed" else 0)
 
 if __name__=="__main__":
     main()

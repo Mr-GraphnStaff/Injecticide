@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.20.4 - 2026-12-29
+
+See [release scope](docs/releases/0.20.4.md) and the maintained
+[regex and false-positive process](docs/regex-and-false-positives.md).
+
+- Distinguish parsed Python comments, literal pattern catalogues and diagnostic
+  list appends from execution and skill-file writes. Preserve actual calls,
+  runtime arguments, malformed-source fallback and physical source lines.
+- Separate website path segments and readable URL slugs from local home paths
+  and encoded buffers; distinguish URL parsing from network I/O.
+- Require an actual chunk-reading declaration before checking that convention.
+- Consume a source-owned numeric regex dictionary with documented scope,
+  exclusions and paired regression cases. Preserve contact-data policy evidence.
+- Remove summary claims of credential transfer based solely on key mentions,
+  and deception or mandatory renaming based solely on document suffixes.
+- Add an actual-scanner regression audit to correction administration. Report
+  finite learner capability, stale approvals and the unconsumed statistics queue
+  separately. Allow reviewed proposals to regenerate for a new scanner release.
+- Route normal scan feedback to the existing headless worker's finite signal
+  feed, coalesce repeated topics, and stop adding orphan statistics events.
+  Retire the obsolete ZIP+4 learned override while retaining its protected tests.
+- Make scheduled-worker health reflect persisted failures, stale leases and
+  exhaustion. Add sanitized stage diagnostics and bounded explicit recovery
+  grants without resetting attempts, approving rules or changing model access.
+
 ## 0.20.3 - 2026-12-28
 
 See [release notes and validation scope](docs/releases/0.20.3.md).

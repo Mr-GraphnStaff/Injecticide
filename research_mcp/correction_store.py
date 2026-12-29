@@ -16,7 +16,7 @@ from .correction_rules import contract_digest, validate_pack, load_cases
 
 ENVELOPE = "injecticide.approved-corrections.v1"
 RECEIPT = "injecticide.correction-gate.v1"
-SCANNER_VERSION = "0.20.3"
+SCANNER_VERSION = "0.20.4"
 GATE_REVISION = 2
 
 def validate_receipt(value, pack, *, fresh=True):
@@ -200,8 +200,15 @@ class CorrectionStore:
     def status(self):
         with self.catalog.db() as db:
             counts=dict(db.execute("SELECT state,count(*) FROM correction_proposals GROUP BY state"))
+            statistics = (dict(db.execute("SELECT state,count(*) FROM scan_learning GROUP BY state"))
+                          if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_learning'").fetchone()
+                          else {})
         active=self.active()
-        return {"counts":counts,"active_revision":active["revision"],"active_state":active["state"],
+        return {"schema":"injecticide.correction-status/v1", "contract_sha256":contract_digest(),
+                "counts":counts,"active_revision":active["revision"],"active_state":active["state"],
+                "active_scanner_source_sha256":active["scanner_source_sha256"],
+                "scanner_version":SCANNER_VERSION, "scan_statistics_states":statistics,
+                "scan_statistics_consumer":"disabled_in_mcp", "scan_statistics_are_reviewed_labels":False,
                 "model_access":False,"approval_interface":"trusted_local_cli_only","last_error":self.last_error}
 
     def run(self):
@@ -218,12 +225,13 @@ def main():
     parser=argparse.ArgumentParser(description="Privileged local correction review; no network approval route")
     parser.add_argument("--db",type=Path,default=Path("/data/research.sqlite3"))
     parser.add_argument("--inbox",type=Path,default=Path("/research-inbox"))
-    parser.add_argument("command",choices=["list","get","approve","reject","active","deactivate"])
+    parser.add_argument("command",choices=["list","get","approve","reject","active","deactivate","status"])
     parser.add_argument("--sha",default="")
     parser.add_argument("--expected-revision",type=int,default=-1)
     args=parser.parse_args()
     store=CorrectionStore(Catalog(args.db,Path(__file__).with_name("sources.json")),args.inbox)
-    store.import_files()
+    if args.command != "status":
+        store.import_files()
     if args.command=="approve":
         import sys
         raw=sys.stdin.buffer.read(65537)
@@ -232,6 +240,7 @@ def main():
     elif args.command=="reject":result=store.reject(args.sha)
     elif args.command=="deactivate":result=store.deactivate(args.expected_revision)
     elif args.command=="active":result=store.active()
+    elif args.command=="status":result=store.status()
     elif args.command=="get":result=store.get(args.sha)[1]
     else:result=store.list()
     print(json.dumps(result))

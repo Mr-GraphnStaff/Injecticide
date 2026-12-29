@@ -96,6 +96,31 @@ def test_empty_and_partial_results_are_tolerated():
     assert build_fix_summary({"files": [{"path": "x"}]})["items"] == []
 
 
+def test_credential_mention_does_not_claim_network_transfer():
+    scan = result(("patterns.py", [finding("sensitive_keywords")]),
+                  ("sender.py", [finding("credential_source_to_network_payload")]))
+    items = by_cause(build_fix_summary(scan))
+    assert items["credential_flow"]["files"] == ["sender.py"]
+    reference = items["credential_references"]
+    assert reference["files"] == ["patterns.py"]
+    assert "does not establish" in reference["action"]
+    assert "sent to the network" not in reference["title"].lower()
+
+
+def test_computed_reference_is_not_reported_as_proven_missing():
+    scan = result(package_analysis={"relationship_graph": {"edges": [
+        {"source": "tool.py", "target": "variable", "status": "dynamic_reference_unresolved"}]}})
+    item = by_cause(build_fix_summary(scan))["unresolved_references"]
+    assert item["title"] == "File references requiring review"
+    assert "not established that the target is missing" in item["action"]
+
+
+def test_encoding_candidate_does_not_demand_removing_normal_content():
+    item = by_cause(build_fix_summary(result(("notes.md", [finding("base64_usage")]))))["hidden_content"]
+    assert item["title"] == "Possible encoded content"
+    assert "Check the cited candidate" in item["action"]
+
+
 def test_real_scan_groups_a_disguised_script_and_copies_no_secret():
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:

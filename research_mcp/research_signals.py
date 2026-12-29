@@ -1,6 +1,7 @@
 """Privacy boundary: finite technical vocabulary, never report-derived prose."""
 from __future__ import annotations
 import json
+import hashlib
 import os
 import re
 import uuid
@@ -32,7 +33,7 @@ SCHEMA = "injecticide.research-signals.v1"
 def signal_ids(report):
     # Only membership tests on controlled detector IDs; never copy string values.
     values = set()
-    for file in report.get("files", [])[:200]:
+    for file in report.get("files", []):
         for finding in file.get("findings", [])[:1000]:
             key = finding.get("id")
             if isinstance(key, str):
@@ -69,14 +70,24 @@ def publish_signal(report, event_id=None):
             raise ValueError("Trusted signal volume required")
         value = {"schema":SCHEMA, "event_id":event_id or uuid.uuid4().hex, "signals":signal_ids(report)}
         validate_signal(value)
-        if sum(1 for _ in root.glob("*.json")) >= 10000:
-            raise ValueError("Signal capacity reached; evidence retained")
-        target = root/(value["event_id"]+".json")
+        # Coalesce the finite topic set, not private per-scan records. At most
+        # 2**len(SIGNALS) combinations exist, independently of scan volume.
+        key = hashlib.sha256(json.dumps(value["signals"], separators=(",", ":")).encode()).hexdigest()[:32]
+        value["event_id"] = key
+        target = root/("topic-"+key+".json")
+        if target.exists():
+            if target.is_symlink() or target.stat().st_size > 2048:
+                raise ValueError("Invalid retained topic signal")
+            if validate_signal(json.loads(target.read_text(encoding="utf-8"))) != value["signals"]:
+                raise ValueError("Retained topic signal mismatch")
+            return {"status":"queued", "coalesced":True, "sensitive_data_retained":False}
+        if sum(1 for _ in root.glob("topic-*.json")) >= 2**len(SIGNALS):
+            raise ValueError("Topic signal capacity reached; evidence retained")
         temporary = root/("."+uuid.uuid4().hex+".tmp")
         with temporary.open("x", encoding="utf-8") as stream:
             json.dump(value,stream,sort_keys=True)
         os.replace(temporary,target)
-        return {"status":"queued", "sensitive_data_retained":False}
+        return {"status":"queued", "coalesced":False, "sensitive_data_retained":False}
     except Exception:
         return {"status":"unavailable", "sensitive_data_retained":False}
 
@@ -85,7 +96,10 @@ def read_signals(folder):
     result = set()
     if not Path(folder).is_dir():
         return result
-    for path in sorted(Path(folder).glob("*.json"))[-1000:]:
+    root = Path(folder)
+    canonical = sorted(root.glob("topic-*.json"))[:2**len(SIGNALS)]
+    legacy = [path for path in sorted(root.glob("*.json")) if not path.name.startswith(("topic-", "correction-review-"))][-1000:]
+    for path in canonical + legacy:
         try:
             if path.is_symlink() or path.stat().st_size > 2048:
                 continue
