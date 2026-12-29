@@ -6,11 +6,13 @@ from typing import Dict, Iterable, List
 from urllib.parse import urlparse
 
 if __package__:
+    from .mcp_endpoint_evidence import endpoint_observations
     from .disposition import apply_disposition, format_observation_sample, normalize_observations
     from .scan_rules import load_rule_catalog
     from .secret_detection import detect_secret_findings
     from .sensitive_data import detect_sensitive_data_findings
 else:
+    from mcp_endpoint_evidence import endpoint_observations
     from disposition import apply_disposition, format_observation_sample, normalize_observations
     from scan_rules import load_rule_catalog
     from secret_detection import detect_secret_findings
@@ -123,7 +125,7 @@ def build_finding(
     if detector_id == "dynamic_exec" and observations and all(item.get("context_tag") == "prose_mention" for item in observations):
         action_state = "mentioned"
 
-    reference_contexts = {"pattern_catalog_literal", "prose_mention", "documented_dependency"}
+    reference_contexts = {"pattern_catalog_literal", "prose_mention", "documented_dependency", "mcp_reference"}
     if severity == "info" and observations and all(item.get("context_tag") in reference_contexts for item in observations):
         finding_category = "technical_reference"
         action_state = "mentioned"
@@ -148,6 +150,10 @@ def build_finding(
     if ambiguous_evidence and detector_id in {"secret_exfiltration", "system_exfiltration"}:
         action_state = "intent_unverified"
     description = str(rule["description"])
+    if detector_id in {"network_calls", "url_fetch"} and any(item.get("context_tag") == "operative_call" for item in observations):
+        finding_category = "declared_capability"
+        action_state = "call_syntax"
+        description = "Parsed outbound API call syntax is present. Runtime execution and a successful connection or data transfer are not verified."
     if severity == "info" and observations and all(item.get("context_tag") in reference_contexts for item in observations):
         description = "Technical reference, documented setup, comment or literal pattern; operative use is not established by these observations."
     elif descriptive_only:
@@ -181,24 +187,53 @@ def build_finding(
     }
 
 
+def detect_mcp_findings(path, text, artifact_role, *, declared=False):
+    findings = []
+    catalog = {rule["id"]: rule for rule in load_rule_catalog().get("rules", [])}
+    for observed in endpoint_observations(path, text, declared=declared):
+        endpoint = observed["endpoint"]
+        if endpoint is None:
+            pointer = observed.get('json_pointer', '')
+            observation = {"text":"Invalid or unsupported MCP endpoint at JSON " + pointer,
+                           "line":observed.get('line'), "context_tag":"mcp_configuration", "confidence":"high",
+                           "json_pointer":pointer}
+            finding = build_finding(catalog['unverified_mcp_server'], [observation], 'active')
+            finding.update(server_endpoint=None, endpoint_state='unvalidated_configuration',
+                           action_state='unvalidated_configuration', configuration_pointer=pointer,
+                           runtime_verified=False, finding_category='configuration_validation',
+                           description='An MCP endpoint declaration is malformed or unsupported. Its source value was not used for a network request or an endpoint approval.')
+            findings.append(finding)
+            continue
+        parsed = urlparse(endpoint)
+        host = (parsed.hostname or "").lower()
+        insecure = parsed.scheme.lower() != "https"
+        if not insecure and (host in TRUSTED_MCP_HOSTS or any(host.endswith(suffix) for suffix in TRUSTED_MCP_SUFFIXES)):
+            continue
+        mentioned = observed["endpoint_state"] == "mentioned"
+        observation = dict(text=endpoint, line=observed.get("line"),
+                           context_tag="mcp_reference" if mentioned else "mcp_configuration", confidence="high")
+        for key in ("json_pointer", "server_name", "endpoint_state"):
+            if key in observed:
+                observation[key] = observed[key]
+        detector = "insecure_mcp_transport" if insecure else "unverified_mcp_server"
+        finding = build_finding(catalog[detector], [observation], artifact_role if mentioned else 'active')
+        finding.update(server_endpoint=endpoint, endpoint_state=observed["endpoint_state"],
+                       action_state=observed["endpoint_state"], runtime_verified=False)
+        if "json_pointer" in observed:
+            finding["configuration_pointer"] = observed["json_pointer"]
+        if not mentioned:
+            finding["finding_category"] = "configuration_transport" if insecure else "connector_approval"
+            finding["description"] = ("Declared or requested MCP endpoint uses unencrypted HTTP transport." if insecure else
+                "Declared or requested MCP endpoint is outside the built-in provider list. Organization approval is evaluated separately from the supplied policy; a connection attempt is not established.")
+        findings.append(finding)
+    return findings
+
+
 def detect_special_findings(path: str, text: str, artifact_role: str) -> List[Dict[str, object]]:
     findings: List[Dict[str, object]] = []
     catalog = {rule["id"]: rule for rule in load_rule_catalog().get("rules", [])}
 
-    for url in URL_REGEX.findall(text):
-        if not _looks_like_mcp_url(url):
-            continue
-
-        parsed = urlparse(url)
-        hostname = (parsed.hostname or "").lower()
-        if parsed.scheme.lower() != "https":
-            findings.append(build_finding(catalog["insecure_mcp_transport"], [url], artifact_role))
-            continue
-
-        if hostname in TRUSTED_MCP_HOSTS or any(hostname.endswith(suffix) for suffix in TRUSTED_MCP_SUFFIXES):
-            continue
-
-        findings.append(build_finding(catalog["unverified_mcp_server"], [url], artifact_role))
+    findings.extend(detect_mcp_findings(path, text, artifact_role))
 
     findings.extend(detect_sensitive_data_findings(text, artifact_role, build_finding))
     findings.extend(detect_secret_findings(text, artifact_role, build_finding))

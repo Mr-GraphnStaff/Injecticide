@@ -21,12 +21,13 @@ if __package__:
                                   check_skill_file_counts, ArchiveFileLimitError, MAX_PACKAGE_FILES)
     from .text_projections import decoded_projections
     from .evidence_redaction import redact_result
+    from .mcp_endpoint_evidence import connector_inventory
     from .disposition import normalize_observations
     from .artifact_text import extract_scannable_text, extract_sqlite_projection, looks_like_sqlite, is_probably_text, OfficeBudget, OfficeProjectionError, extract_office_projection
     from .database_analysis import Budget as DatabaseBudget, PackageDatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
     from .behavior_analysis import analyze_behavior
     from .contextual_rules import CONTEXTUAL_RULE_IDS, detect_contextual_findings
-    from .finding_enrichment import build_finding, classify_artifact_role, detect_special_findings
+    from .finding_enrichment import build_finding, classify_artifact_role, detect_special_findings, detect_mcp_findings
     from .governance import build_governance_profile, SOURCE_CHANNELS
     from .speech_acts import annotate_observation_facts, prepare_observation_context, observation_fact_priority, FACT_DETECTORS
     from .scan_rules import build_scan_units, compile_patterns, find_rule_matches, rule_may_match
@@ -44,12 +45,13 @@ else:
                                  check_skill_file_counts, ArchiveFileLimitError, MAX_PACKAGE_FILES)
     from text_projections import decoded_projections
     from evidence_redaction import redact_result
+    from mcp_endpoint_evidence import connector_inventory
     from disposition import normalize_observations
     from artifact_text import extract_scannable_text, extract_sqlite_projection, looks_like_sqlite, is_probably_text, OfficeBudget, OfficeProjectionError, extract_office_projection
     from database_analysis import Budget as DatabaseBudget, PackageDatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
     from behavior_analysis import analyze_behavior
     from contextual_rules import CONTEXTUAL_RULE_IDS, detect_contextual_findings
-    from finding_enrichment import build_finding, classify_artifact_role, detect_special_findings
+    from finding_enrichment import build_finding, classify_artifact_role, detect_special_findings, detect_mcp_findings
     from governance import build_governance_profile, SOURCE_CHANNELS
     from speech_acts import annotate_observation_facts, prepare_observation_context, observation_fact_priority, FACT_DETECTORS
     from scan_rules import build_scan_units, compile_patterns, find_rule_matches, rule_may_match
@@ -183,10 +185,13 @@ def _finalize_result(result, text_sources, governance_evidence=None, org_policy=
                                                      evidence.get("evidence_authentication"))
     result["extension_security"] = build_extension_security(result, text_sources)
     extension_state = result["extension_security"]["status"]
+    mcp_inventory = result.get("connector_inventory", {})
+    result.setdefault("coverage", {})["mcp_declarations"] = {
+        "status":mcp_inventory.get("status", "not_assessed"), "limits":mcp_inventory.get("limits", [])}
     result.setdefault("coverage", {})["extension_security"] = {
         "status": extension_state,
         "limits": result["extension_security"].get("coverage", {}).get("limits", [])}
-    if extension_state == "partial":
+    if extension_state == "partial" or mcp_inventory.get("status") == "partial":
         result["coverage"]["status"] = "partial"
         readiness = result.setdefault("readiness", {})
         if readiness.get("status") == "no_static_findings":
@@ -211,6 +216,14 @@ def _finalize_result(result, text_sources, governance_evidence=None, org_policy=
             "warnings": [], "rules": [], "not_statically_checkable": [], "verification_notes": [],
             "effect_summary": {"block": 0, "require_approval": 0, "warn": 0, "allow": 0, "advisory_block": 0},
             "decision": "not_evaluated"}
+    connector_findings = {(entry.get("path"), finding.get("server_endpoint")): finding
+                          for entry in result.get("files", []) for finding in entry.get("findings", [])
+                          if finding.get("id") == "unverified_mcp_server"}
+    for server in result.get("connector_inventory", {}).get("servers", []):
+        finding = connector_findings.get((server.get("path"), server.get("endpoint")), {})
+        if finding.get("organization_approval", {}).get("state") == "approved_endpoint":
+            server["approval"] = "approved_by_supplied_policy"
+            server["organization_approval"] = dict(finding["organization_approval"])
     result["fix_summary"] = build_fix_summary(result)
     if use_local_llm is not None:
         result["local_analysis"] = {
@@ -722,6 +735,9 @@ def _scan_text_plain(path: str, text: str, artifact_role: str) -> List[Dict[str,
     def contextual_finding(rule, matches, role):
         nonlocal fact_context
         observations = normalize_observations(matches)
+        if (role in {"audit_policy", "reference_template"} and rule["id"] in {"network_calls", "url_fetch"}
+                and any(observation.get("context_tag") == "operative_call" for observation in observations)):
+            role = "active"
         if role in {"audit_policy", "reference_template"} and rule["id"] in role_sensitive:
             role = "active"
             for observation in observations:
@@ -783,6 +799,15 @@ def _assemble_result(
     warnings: List[str],
     text_sources: List[Dict[str, str]],
 ) -> Dict[str, object]:
+    mcp_inventory, declared_configs = connector_inventory(text_sources)
+    sources = {source["path"]: source for source in text_sources}
+    for entry in results:
+        path = entry.get("path")
+        if path in declared_configs and path in sources:
+            source = sources[path]
+            entry["findings"] = [finding for finding in entry.get("findings", [])
+                                 if finding.get("id") not in {"unverified_mcp_server", "insecure_mcp_transport"}]
+            entry["findings"].extend(detect_mcp_findings(path, source["text"], source.get("artifact_role", "active"), declared=True))
     flagged_files = sum(
         1
         for item in results
@@ -814,6 +839,7 @@ def _assemble_result(
         },
         "warnings": warnings,
         "files": results,
+        "connector_inventory": mcp_inventory,
         **behavior_report,
         "governance_profile": governance_profile,
     }

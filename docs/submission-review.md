@@ -36,3 +36,12 @@ the artifact hash, policy hash, scanner version and completed coverage. Investig
 false positives and missed detections against the actual cited source; do not
 make a package pass by suppressing an entire reference folder or silently
 changing the organization's rules.
+## Reading MCP connector findings (0.20.5)
+
+Review the declared connector inventory and its source line/JSON pointer. A
+changelog link is a reference; a manifest/default configuration is a declaration;
+a live connection is a separate fact. Being outside the scanner's small built-in
+provider list is not evidence that a connector is malicious. The supplied
+organization policy can record an exact endpoint approval with its rationale
+and approver. That approval is shown separately from the retained technical
+provider-list check and the package's other policy requirements.

@@ -2,9 +2,15 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, List
+
+try:
+    from .email_domain_policy import normalize_email_domain, MAX_EMAIL_DOMAINS
+except ImportError:
+    from email_domain_policy import normalize_email_domain, MAX_EMAIL_DOMAINS
 
 
 NUMERIC_PATTERNS_PATH = Path(__file__).resolve().parent / "rules" / "numeric_patterns.json"
@@ -221,7 +227,7 @@ def detect_sensitive_data_findings(
 
     for rule in SENSITIVE_DATA_RULES:
         if rule["id"] == "pii_email_address":
-            matches, contact_counts = _email_observations(rule["compiled_pattern"], text)
+            matches, contact_counts, domain_accounting = _email_observations(rule["compiled_pattern"], text, with_domains=True)
         else:
             matches = _observations_for_pattern(
                 rule["compiled_pattern"], text,
@@ -230,6 +236,7 @@ def detect_sensitive_data_findings(
             continue
         finding = build_finding(rule, matches, artifact_role)
         if rule["id"] == "pii_email_address":
+            finding['email_domain_accounting'] = domain_accounting
             finding["count"] = sum(contact_counts.values())
             finding["observation_display"] = {"retained": len(matches), "total_matches": finding["count"], "selection": "At most ten strongest contact observations; all supplied text counted."}
             finding["contact_context"] = {
@@ -287,15 +294,39 @@ def detect_sensitive_data_findings(
     return findings
 
 
-def _email_observations(pattern, text):
+_QUOTED_MAILBOX_CONTINUATION = re.compile(r'''\\*["'][ \t]*@''')
+
+
+def _email_match_domain(match, text):
+    """An accepted-domain allowance needs a bounded, unambiguous domain token."""
+    after = text[match.end():match.end()+8]
+    if (after.startswith(('@','%'))
+            or _QUOTED_MAILBOX_CONTINUATION.match(text,match.end())
+            or re.match(r'^\\[uUxXN]', after)
+            or after and unicodedata.category(after[0])[0] in {'L','N','M'}
+            or len(after)>1 and after[0]=='.' and (after[1].isalnum() or after[1] in '_-')):
+        return '<unvalidated-domain>'
+    return normalize_email_domain(match.group(0).rsplit('@',1)[-1]) or '<unvalidated-domain>'
+
+
+def _email_observations(pattern, text, *, with_domains=False):
     """Count all input matches with bounded evidence and incremental line scans."""
     aliases, individual = [], []
     counts = {"role_alias": 0, "individual_or_unknown": 0}
+    domains, locations, unaccounted = {}, {}, 0
     previous, line = 0, 1
     for match in pattern.finditer(text):
         line += text.count("\n", previous, match.start())
         previous = match.start()
         value = match.group(0)
+        domain = _email_match_domain(match,text)
+        if domain in domains or len(domains) < MAX_EMAIL_DOMAINS:
+            domains[domain] = domains.get(domain,0)+1
+            retained_locations = locations.setdefault(domain,[])
+            if len(retained_locations) < 2 and {'line':line} not in retained_locations:
+                retained_locations.append({'line':line})
+        else:
+            unaccounted += 1
         is_alias = value.split("@", 1)[0].casefold() in ROLE_EMAIL_ALIASES
         counts["role_alias" if is_alias else "individual_or_unknown"] += 1
         retained = aliases if is_alias else individual
@@ -303,7 +334,9 @@ def _email_observations(pattern, text):
             retained.append({"text": value, "line": line,
                              "context_tag": "role_email_alias" if is_alias else "individual_or_unknown_email",
                              "confidence": "medium"})
-    return (individual + aliases)[:10], counts
+    result = ((individual + aliases)[:10], counts)
+    return (*result, {'counts':domains, 'locations':locations, 'complete':not unaccounted,
+                      'unaccounted_matches':unaccounted}) if with_domains else result
 
 
 def _is_typed_resource_value(match, text):

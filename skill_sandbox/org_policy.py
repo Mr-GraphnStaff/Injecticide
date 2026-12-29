@@ -24,11 +24,15 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 try:
+    from .email_domain_policy import normalize_email_domain, classify_organization_emails
+    from .mcp_endpoint_evidence import canonical_endpoint
     from .package_formats import bounded_data, frontmatter
     from .extension_security import PERMISSIONS as EXTENSION_PERMISSIONS, SURFACES as EXTENSION_SURFACES, REQUIRED_EVIDENCE
     from .governance import (CODE_EXECUTION_RULES, NETWORK_RULES, FILESYSTEM_RULES, ENTERPRISE_WRITE_RULES,
                              SENSITIVE_HANDLING_RULES, REGULATED_DATA_RULES)
 except ImportError:
+    from email_domain_policy import normalize_email_domain, classify_organization_emails
+    from mcp_endpoint_evidence import canonical_endpoint
     from package_formats import bounded_data, frontmatter
     from extension_security import PERMISSIONS as EXTENSION_PERMISSIONS, SURFACES as EXTENSION_SURFACES, REQUIRED_EVIDENCE
     from governance import (CODE_EXECUTION_RULES, NETWORK_RULES, FILESYSTEM_RULES, ENTERPRISE_WRITE_RULES,
@@ -53,12 +57,12 @@ EFFECTS = ("block", "require_approval", "warn", "allow")
 ENFORCEMENTS = ("mandatory", "advisory")
 RISK_LEVELS = ("low", "medium", "high")
 COVERAGE_VALUES = ("partial", "opaque")
-CONDITION_KEYS = ("finding", "capability", "data_class", "external_origin", "connector_mentioned", "packaged_script",
+CONDITION_KEYS = ("finding", "capability", "data_class", "external_origin", "connector_mentioned", "mcp_server", "packaged_script",
                   "frontmatter_missing", "risk_at_least", "coverage", "extension_permission", "extension_surface",
                   "required_evidence", "all", "any")
 
 TOP_REQUIRED = ("schema", "organization", "policy_name", "compiled_date", "sources", "rules")
-TOP_OPTIONAL = ("not_statically_checkable", "verification_notes")
+TOP_OPTIONAL = ("not_statically_checkable", "verification_notes", "accepted_email_domains")
 SOURCE_REQUIRED = ("id", "title")
 SOURCE_OPTIONAL = ("version", "date", "owner", "url", "notes")
 RULE_REQUIRED = ("id", "title", "source", "requirement", "when", "effect", "enforcement")
@@ -359,6 +363,15 @@ def _validate_condition(node, path, label, report, budget, depth=0):
                              f". Valid values: {', '.join(allowed)}.") + help_text, close)
                 bad = True
         return None if bad else {key: values}
+    if key == "mcp_server":
+        values = _string_list(value, here, label, key, report)
+        if values is None:
+            return None
+        endpoints = [canonical_endpoint(item, approval=True) for item in values]
+        if any(endpoint is None for endpoint in endpoints):
+            report.error(here, f"{label}: mcp_server requires exact HTTPS endpoint URLs without credentials, wildcard, query or fragment.")
+            return None
+        return {key: sorted(set(endpoints))}
     if key == "external_origin":
         mode, raw = "matches", value
         if isinstance(value, dict):
@@ -550,11 +563,24 @@ def validate_policy(policy):
         return cleaned
     nsc = notes("not_statically_checkable", True)
     verification = notes("verification_notes", False)
+    accepted_email_domains = []
+    domain_values = policy.get('accepted_email_domains', [])
+    if not isinstance(domain_values,list):
+        report.error('accepted_email_domains','Policy: accepted_email_domains must be a list of domains.')
+    elif domain_values:
+        domains = _string_list(domain_values, 'accepted_email_domains', 'Policy', 'accepted_email_domains', report)
+        for value in domains or []:
+            normalized = normalize_email_domain(value, wildcard=True)
+            if normalized is None:
+                report.error('accepted_email_domains', 'Use bare email domains or an explicit leading *. for subdomains; URLs, email addresses and other wildcards are not domains.')
+            else:
+                accepted_email_domains.append(normalized)
 
     if report.errors:
         return None, report.errors, report.warnings
     return ({"organization": organization, "policy_name": name, "compiled_date": compiled, "sources": clean_sources,
-             "rules": clean_rules, "not_statically_checkable": nsc, "verification_notes": verification},
+             "rules": clean_rules, "not_statically_checkable": nsc, "verification_notes": verification,
+             'accepted_email_domains':sorted(set(accepted_email_domains))},
             report.errors, report.warnings)
 
 
@@ -667,7 +693,10 @@ class _Facts:
             path = entry.get("path")
             for finding in entry.get("findings") or []:
                 if isinstance(finding, dict) and isinstance(finding.get("id"), str):
-                    self.findings.append((path, finding, _actionable(finding)))
+                    classification = finding.get('organization_email_classification') or {}
+                    accepted_email = (finding['id']=='pii_email_address' and classification.get('accounting_complete') is True
+                                      and classification.get('classification')=='accepted_business_contact')
+                    self.findings.append((path, finding, _actionable(finding) and not accepted_email))
         analysis = result.get("package_analysis") or {}
         for issue in analysis.get("format_findings") or []:
             # Format findings carry severity error|warning, not a tier.
@@ -691,7 +720,7 @@ class _Facts:
                 self.db_coverage[path] = status
             for table in profile.get("tables") or []:
                 for column in (table.get("columns") or []) if isinstance(table, dict) else []:
-                    for data_class in (column.get("data_classes") or []) if isinstance(column, dict) else []:
+                    for data_class in (column.get("organization_data_classes", column.get("data_classes")) or []) if isinstance(column, dict) else []:
                         if isinstance(data_class, str):
                             bucket = self.data_classes.setdefault(data_class, {})
                             bucket[path] = bucket.get(path, 0) + 1
@@ -861,6 +890,15 @@ def _evaluate(node, facts):
         for data_class in value:
             for path, count in sorted((facts.data_classes.get(data_class) or {}).items(), key=lambda kv: str(kv[0])):
                 evidence.append({"path": path, "finding_id": None, "count": count, "signal": "data_class:" + data_class})
+    elif key == "mcp_server":
+        for path, finding_id, actionable, finding in _finding_items(facts):
+            if (finding is None or finding_id != "unverified_mcp_server"
+                    or finding.get("endpoint_state") not in {"configured", "requested"}):
+                continue
+            endpoint = canonical_endpoint(finding.get("server_endpoint"), approval=True)
+            if endpoint in value:
+                evidence.append({"path":path, "finding_id":finding_id, "count":1, "server_endpoint":endpoint})
+                matched.append(finding)
     elif key == "external_origin":
         for host in sorted(facts.hosts):
             hit = any(_host_matches(host, pattern) for pattern in value["patterns"])
@@ -898,7 +936,7 @@ def _evaluate(node, facts):
 def _merge_evidence(rows):
     merged = {}
     for row in rows:
-        key = (row.get("path") or "", row.get("finding_id") or "", row.get("signal") or "")
+        key = (row.get("path") or "", row.get("finding_id") or "", row.get("signal") or "", row.get("server_endpoint") or "")
         if key in merged:
             merged[key]["count"] += row.get("count", 1)
         else:
@@ -921,6 +959,22 @@ def _empty(status, *, policy=None, errors=(), warnings=()):
 
 def _evaluate_legacy_policy(raw_policy, result, text_sources=None):
     """Build ``result["policy_evaluation"]``. Never raises for bad policy input."""
+    # A reused report must not inherit acceptance from an earlier policy.
+    for entry in result.get('files', []):
+        profile=entry.get('database_profile') or {}
+        for table in profile.get('tables',[]):
+            for column in table.get('columns',[]):
+                column.pop('organization_data_classes', None)
+                column.pop('organization_classification_scope', None)
+        for finding in entry.get('findings', []):
+            finding.pop('organization_email_classification', None)
+            finding.pop('organization_approval', None)
+            if finding.get('policy_disposition') == 'allowed_by_policy':
+                finding.pop('policy_disposition', None)
+                finding.pop('policy_rule', None)
+    for server in result.get('connector_inventory', {}).get('servers', []):
+        server['approval']='not_evaluated'
+        server.pop('organization_approval', None)
     if is_empty_policy(raw_policy):
         return _empty("none")
     parsed, digest, errors = parse_policy(raw_policy)
@@ -936,8 +990,10 @@ def _evaluate_legacy_policy(raw_policy, result, text_sources=None):
         return _empty("invalid", policy=policy_info, errors=errors, warnings=warnings)
     policy_info["compiled_date"] = policy["compiled_date"]
 
+    classify_organization_emails(result, policy.get('accepted_email_domains', []))
     facts = _Facts(result, text_sources)
     output = _empty("applied", policy=policy_info, warnings=warnings)
+    output['accepted_email_domains'] = policy.get('accepted_email_domains', [])
     output["not_statically_checkable"] = policy["not_statically_checkable"]
     output["verification_notes"] = policy["verification_notes"]
     summary = output["effect_summary"]

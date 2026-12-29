@@ -42,16 +42,18 @@ def _scanner_disposition(finding, actionable=True):
 
 
 def _has_finding(node):
-    return "finding" in node or any(_has_finding(child) for key in ("all", "any") for child in node.get(key, []))
+    return any(key in node for key in ("finding", "mcp_server")) or any(_has_finding(child) for key in ("all", "any") for child in node.get(key, []))
 
 
 def _finding_evidence(node, facts, evaluate):
     if not evaluate(node, facts)[0]:
         return []
-    if "finding" in node:
+    if "finding" in node or "mcp_server" in node:
         return evaluate(node, facts)[1]
-    return [row for key in ("all", "any") for child in node.get(key, [])
+    rows = [row for key in ("all", "any") for child in node.get(key, [])
             for row in _finding_evidence(child, facts, evaluate)]
+    # A required endpoint selector can approve only its exact MCP finding.
+    return [row for row in rows if row.get("server_endpoint")] if _requires(node, "mcp_server") else rows
 
 
 def _coverage_evidence(node, facts, evaluate):
@@ -103,6 +105,11 @@ def _technical(result):
             "inputs_status": "known" if known else "unknown"}, baseline
 
 
+def _record_key(row):
+    return (row.get("path"), row.get("id", row.get("finding_id")), row.get("server_endpoint", ""),
+            (row.get('organization_email_classification') or {}).get('evidence_scope_sha256',''))
+
+
 def organization_report(evaluation, result, policy, facts, evaluate, *, today=None):
     """Build an independent decision using validated policy and uncapped facts.
 
@@ -113,6 +120,7 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
     today = today or datetime.now(timezone.utc).date()
     active = evaluation["status"] == "applied" and policy is not None
     records = []
+    source_findings = {}
     for item in facts.findings:
         if len(item) == 3:
             path, finding, actionable = item
@@ -123,6 +131,11 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
                         "scanner_disposition": _scanner_disposition(finding, actionable),
                         "protected": finding["id"] in PROTECTED or
                         (finding["id"] in BLOCK_INSTRUCTIONS and _scanner_disposition(finding, actionable) == "block")})
+        if finding.get("server_endpoint"):
+            records[-1]["server_endpoint"] = finding["server_endpoint"]
+        if finding.get('id')=='pii_email_address' and finding.get('organization_email_classification'):
+            records[-1]['organization_email_classification'] = dict(finding['organization_email_classification'])
+        source_findings.setdefault(_record_key(records[-1]), []).append(finding)
     technical_default = max((row["scanner_disposition"] for row in records), key=RANK.get, default="allow")
     technical, technical_baseline = _technical(result)
     gaps = {}
@@ -146,7 +159,7 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
               "fallback_reason": None if active else ("Policy rejected entirely; scanner defaults retained." if evaluation["status"] == "invalid"
                                                      else "No organization policy supplied; scanner defaults retained."),
               "errors": list(evaluation.get("errors") or []), "warnings": [],
-              "unverified_requirements": [],
+              "unverified_requirements": [], 'data_classifications_applied':[],
               "limits": ["Policy authority and approvers are declared, not verified.",
                          "Exception targets require finding evidence; path-only package signals cannot waive unrelated findings."]}
     report["technical_verdict"]["finding_disposition"] = technical_default
@@ -187,6 +200,15 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
                     mandatory.append(rule)
                     report["deciding_rules"].append({"id": rule["id"], "effect": rule["effect"], "approver": rule["approver"]})
     accepted = set()
+    if active:
+        for row in records:
+            classification = row.get('organization_email_classification') or {}
+            if (row['id']=='pii_email_address' and classification.get('accounting_complete') is True
+                    and classification.get('classification')=='accepted_business_contact'):
+                accepted.add(_record_key(row))
+                add('data_classifications_applied', {'path':row['path'], 'finding_id':row['id'],
+                    'policy_setting':'accepted_email_domains', 'classification':dict(classification),
+                    'reason':'Observed addresses are fully accounted for under accepted organization email domains; raw evidence and other data checks remain.'})
     for rule, evidence in triggered:
         if rule["effect"] != "allow":
             continue
@@ -194,8 +216,10 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
         # capability evidence. Only finding-clause targets are exception targets
         # whenever a finding clause exists; the union is not blanket permission.
         target_evidence = _finding_evidence(rule["when"], facts, evaluate) if _has_finding(rule["when"]) else evidence
-        targets = {(row.get("path"), row.get("finding_id")) for row in target_evidence if row.get("finding_id")}
-        matched = [row for row in records if (row["path"], row["id"]) in targets]
+        targets = {(row.get("path"), row.get("finding_id")) for row in target_evidence
+                   if row.get("finding_id") and not row.get("server_endpoint")}
+        endpoint_targets = {_record_key(row) for row in target_evidence if row.get("server_endpoint")}
+        matched = [row for row in records if (row["path"], row["id"]) in targets or _record_key(row) in endpoint_targets]
         coverage_rows = _coverage_evidence(rule["when"], facts, evaluate)
         matched_gaps = [gap for gap in gaps.values() if _requires(rule["when"], "coverage") and _gap_matches(gap, coverage_rows)]
         reason = None
@@ -215,7 +239,14 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
             if rejected:
                 add("exceptions_not_applied", event)
             else:
-                accepted.add((row["path"], row["id"]))
+                accepted.add(_record_key(row))
+                if row.get("server_endpoint"):
+                    event["server_endpoint"] = row["server_endpoint"]
+                    for finding in source_findings[_record_key(row)]:
+                        if finding.get("id") == "unverified_mcp_server":
+                            finding["organization_approval"] = {"state":"approved_endpoint", "rule_id":rule["id"],
+                                "server_endpoint":row["server_endpoint"], "approver":rule["approver"],
+                                "authority":"supplied_policy_declaration", "scope":"This endpoint only; other findings and policy requirements remain in force."}
                 applied_rule_ids.add(rule["id"])
                 add("exceptions_applied", event)
         for gap in matched_gaps:
@@ -232,8 +263,8 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
             add("exceptions_not_applied", {"rule_id": rule["id"], "path": None, "finding_id": None,
                 "rationale": rule.get("rationale"), "approver": rule.get("approver"), "expires": rule.get("expires"),
                 "reason": reason or "No finding or identified coverage gap matched; blanket package exceptions are not supported."})
-    residual = [row for row in records if row["scanner_disposition"] != "allow" and (row["path"], row["id"]) not in accepted]
-    full_stops = [dict(row, excepted=(row["path"], row["id"]) in accepted) for row in records if row["protected"]]
+    residual = [row for row in records if row["scanner_disposition"] != "allow" and _record_key(row) not in accepted]
+    full_stops = [dict(row, excepted=_record_key(row) in accepted) for row in records if row["protected"]]
     for category, rows in (("residual_findings", residual), ("full_stops", full_stops)):
         report[category] = rows[:MAX_REPORT_ROWS]
         report["evidence_counts"][category] = {"total": len(rows), "omitted": max(0, len(rows) - MAX_REPORT_ROWS)}
@@ -244,8 +275,14 @@ def organization_report(evaluation, result, policy, facts, evaluate, *, today=No
     # A scanner recommendation has force even without retained finding rows.
     # An exception may discharge that baseline only when it accepts an actual
     # scanner finding at that severity. An unrelated/info exception cannot do so.
+    independent_email_constraints = (bool(facts.capabilities - {'read_only','regulated_data'})
+        or bool(facts.extension_security.get('permission_names') if isinstance(facts.extension_security,dict)
+                else facts.extension_security))
     discharged = any(row["scanner_disposition"] == technical_baseline and technical_baseline != "allow"
-                     and (row["path"], row["id"]) in accepted for row in records)
+                     and _record_key(row) in accepted
+                     and not (independent_email_constraints and
+                              (row.get('organization_email_classification') or {}).get('classification')=='accepted_business_contact')
+                     for row in records)
     if not discharged or technical["inputs_status"] == "unknown":
         dispositions.append(technical_baseline)
     for rule, _ in triggered:
