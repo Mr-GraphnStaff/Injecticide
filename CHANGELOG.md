@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.20.5 - 2026-12-29
+
+See [release scope and acceptance](docs/releases/0.20.5.md).
+
+- Add `accepted_email_domains` to both organization-policy templates, empty by
+  default. Classify accepted company addresses using complete domain counts,
+  retain mixed-domain review and database citations, and preserve independent
+  capability, transfer, secret and coverage requirements.
+
+- Correct the original auditor-reference false high: standalone empty API
+  signatures cannot borrow unrelated decoder/fetch mentions from their fence.
+  Preserve parsed input flow, bounded adjacent assignment fallback and operative
+  fetch/execute instructions; retain the protected corpus controls.
+- Keep explicit write-signature notation informational while retaining actual
+  skill-write calls. Parsed outbound API call syntax remains inspectable under
+  a reference heading and is described as static capability evidence.
+- Parse MCP declarations in inline manifests, default `.mcp.json` files and
+  manifest-referenced local configuration. Inventory declared remote endpoints
+  and cite physical lines/JSON pointers. Detect declarations even when their
+  host/path contains no `mcp` token.
+- Treat changelog endpoint mentions as references, clean Markdown delimiters,
+  and preserve later operative connection requests for the same endpoint.
+- Add the exact-HTTPS `mcp_server` policy selector. Accepted endpoint exceptions
+  require mandatory enforcement, a rationale and a declared approver, and honor
+  expiry. They cannot approve another endpoint in the same file, HTTP transport,
+  or unrelated findings. Preserve technical findings and broader policy rules.
+- Display connector declaration, reference and accepted organization-approval
+  states explicitly. Include connector inventory and approval evidence in the
+  detailed export. Malformed/configuration-budget gaps remain explicit.
+- Expand the maintained real-intake contrastive catalogue to 37 cases. Package
+  the new parser explicitly in the scanner image.
+
 ## 0.20.4 - 2026-12-29
 
 See [release scope](docs/releases/0.20.4.md) and the maintained

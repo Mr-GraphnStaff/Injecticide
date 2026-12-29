@@ -30,6 +30,8 @@ COPY behavior_analysis.py /app/behavior_analysis.py
 COPY contextual_rules.py /app/contextual_rules.py
 COPY disposition.py /app/disposition.py
 COPY finding_enrichment.py /app/finding_enrichment.py
+COPY mcp_endpoint_evidence.py /app/mcp_endpoint_evidence.py
+COPY email_domain_policy.py /app/email_domain_policy.py
 COPY governance.py /app/governance.py
 COPY scan_rules.py /app/scan_rules.py
 COPY speech_acts.py /app/speech_acts.py

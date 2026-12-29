@@ -16,7 +16,7 @@ from .correction_rules import contract_digest, validate_pack, load_cases
 
 ENVELOPE = "injecticide.approved-corrections.v1"
 RECEIPT = "injecticide.correction-gate.v1"
-SCANNER_VERSION = "0.20.4"
+SCANNER_VERSION = "0.20.5"
 GATE_REVISION = 3
 
 def validate_receipt(value, pack, *, fresh=True):

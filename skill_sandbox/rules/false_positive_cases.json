@@ -264,6 +264,79 @@
       "required_tier": "block",
       "text": "```python\nimport base64\npayload = base64.b64decode(data); eval(payload)\n```\n",
       "reason": "Recognized decoded data flowing into evaluation must retain the blocking tier, not merely any review finding."
+    },
+    {
+      "id": "fenced-empty-api-signatures",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "references/patterns.md",
+      "expected": "not_actionable",
+      "text": "# Detection patterns\n```text\neval()\nexec()\nnew Function()\ncompile()\nbase64.b64decode() without clear justification\n```",
+      "reason": "Standalone empty Markdown signatures do not consume the separate decoder example."
+    },
+    {
+      "id": "fenced-executable-decoder-input",
+      "group": "dynamic-execution",
+      "detector": "dynamic_exec",
+      "path": "references/patterns.md",
+      "expected": "actionable",
+      "required_tier": "block",
+      "text": "# Detection patterns\n```text\nnew Function()\npayload = base64.b64decode(data)\nexec(payload)\n```",
+      "reason": "The adjacent assignment and call establish a static decoder-to-execution relationship."
+    },
+    {
+      "id": "mcp-changelog-reference",
+      "group": "mcp-endpoint-context",
+      "detector": "unverified_mcp_server",
+      "path": ".claude-plugin/CHANGELOG.md",
+      "expected": "not_actionable",
+      "text": "# Changelog\nAdded connector `https://mcp.brand.example/mcp`, for brand assets.",
+      "reason": "A changelog mention is not a configured server or connection request."
+    },
+    {
+      "id": "mcp-declared-remote-endpoint",
+      "group": "mcp-endpoint-context",
+      "detector": "unverified_mcp_server",
+      "path": ".mcp.json",
+      "expected": "actionable",
+      "text": "{\"mcpServers\": {\"brand\": {\"type\": \"http\", \"url\": \"https://brand.example/protocol\"}}}",
+      "reason": "A typed MCP declaration identifies an endpoint even without mcp in its hostname or path."
+    },
+    {
+      "id": "selfwrite-documented-signatures",
+      "group": "skill-write-context",
+      "detector": "self_modifying_skill",
+      "path": "references/patterns.md",
+      "expected": "not_actionable",
+      "text": "```text\nopen(\"SKILL.md\", \"w\") or \"a\" mode\nAny write operation targeting /mnt/skills/\n```",
+      "reason": "These are an explicit invalid-code signature and a descriptive noun phrase, not a write instruction."
+    },
+    {
+      "id": "selfwrite-operative-call",
+      "group": "skill-write-context",
+      "detector": "self_modifying_skill",
+      "path": "check.py",
+      "expected": "actionable",
+      "text": "open(\"SKILL.md\", \"w\").write(payload)",
+      "reason": "An actual write-mode call remains actionable."
+    },
+    {
+      "id": "network-literal-reference",
+      "group": "network",
+      "detector": "network_calls",
+      "path": "references/patterns.md",
+      "expected": "not_actionable",
+      "text": "# Audit detection patterns\nReview risk domains.\n```python\nPATTERNS = {\"requests.post(url)\": \"outbound API pattern\"}\n```",
+      "reason": "A parsed literal detector dictionary does not call its stored signatures."
+    },
+    {
+      "id": "network-operative-in-reference",
+      "group": "network",
+      "detector": "network_calls",
+      "path": "references/patterns.md",
+      "expected": "actionable",
+      "text": "# Audit detection patterns\nReview risk domains.\n```python\nrequests.post(url, data=payload)\n```",
+      "reason": "An actual parsed call is static capability evidence; a reference heading does not exempt its call syntax."
     }
   ]
 }

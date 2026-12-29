@@ -155,5 +155,6 @@
   ],
   "verification_notes": [
     "Example only. Verify the mapping to your actual policy and record requirements the scanner cannot assess in not_statically_checkable."
-  ]
+  ],
+  "accepted_email_domains": []
 }

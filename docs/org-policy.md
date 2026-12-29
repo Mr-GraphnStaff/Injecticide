@@ -390,3 +390,65 @@ uses all scan findings and policy matches, including omitted rows. Coverage
 `accepted_by` entries are rule IDs rather than repeated policy bodies. The exact
 policy hash, deciding rule IDs and original scan evidence remain available for
 reconciliation; omission is never represented as complete displayed coverage.
+## Accepted company email domains (0.20.5)
+
+Both downloadable policy templates include the optional top-level field
+`"accepted_email_domains": []`. Configure it in the organization policy supplied
+with a scan. An empty or omitted list grants no email-domain allowances.
+
+For example, `"accepted_email_domains": ["company.example", "*.subsidiary.example"]`
+accepts the exact first domain and subdomains of the second. A wildcard does
+not include its base domain; list that domain separately if intended. Use bare
+domains, not email addresses or URLs. Matching normalizes case and IDNA.
+
+Complete counts across all observed email matches, including database chunks,
+determine classification. Displayed samples alone cannot establish acceptance.
+Accepted matches are identified as business contact addresses for organization
+policy evaluation. Mixed files retain review of unaccepted addresses, with
+their locations. Raw technical findings and database classifications remain
+available; reports predating domain accounting require a fresh scan.
+
+This allowance covers observed email addresses only. It does not approve data
+transfer, secrets, other identifiers, independent capabilities or incomplete
+coverage. Rules using `include_info: true` can still control all email presence.
+An accepted domain does not prove ownership of an individual mailbox.
+
+## Exact MCP endpoint approvals (0.20.5)
+
+Use `mcp_server` to select a declared or requested remote MCP endpoint. This is
+an exact HTTPS URL comparison, including the path. Scheme/hostname case and
+the default TLS port are normalized; suffix lookalikes, other paths, HTTP,
+credentials, wildcard, query and fragment are not approval equivalents.
+
+Example rule fragment for a fictional connector, using an existing policy
+source `S1`:
+
+```json
+{
+  "id": "approved-brand-connector",
+  "title": "Approved brand MCP endpoint",
+  "source": "S1",
+  "requirement": "Approve this declared endpoint only.",
+  "when": {"mcp_server": ["https://mcp.brand.example/mcp"]},
+  "effect": "allow",
+  "enforcement": "mandatory",
+  "rationale": "The organization recorded its review of this endpoint.",
+  "approver": "The organization's authorized connector approver"
+}
+```
+
+An effective exception needs both rationale and a declared approver, must be
+mandatory, and must not be expired. An `expires` date is inclusive in UTC.
+Approval is confined to the exact endpoint's provider-list finding, including
+when several servers occur in one file. It does not waive HTTP transport,
+secrets, scripts, other findings, or broader mandatory policy requirements.
+The report retains the technical finding and separately displays endpoint
+approval from the supplied policy. It does not authenticate the policy author
+or attest to a live tenant configuration.
+
+A plugin manifest declares its connector configuration; its own approval
+claims cannot substitute for the separately supplied organization policy.
+Changelog references are not configured servers. `connector_mentioned`
+continues to mean a literal observed mention: use that predicate only when the
+policy actually controls mentions, rather than substituting it for connector
+configuration or granted permissions.

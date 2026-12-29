@@ -1,5 +1,9 @@
 # 🛡️ Injecticide - Advanced LLM Security Testing Framework
 
+Organization policy templates include `accepted_email_domains: []` for explicit
+company email classification. Configure domains in your policy; the shared
+template grants no allowances. See [organization policy](docs/org-policy.md).
+
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
@@ -32,6 +36,10 @@ Injecticide is a prompt and skill-injection stress-testing toolkit for assessing
 - **Maintained regex and false-positive process**: Consumed numeric-pattern
   dictionary, paired actual-scanner regression catalogue and correction-learning
   audit. See [scope, exclusions and delivery](docs/regex-and-false-positives.md).
+- **Contextual connector and reference evidence**: Separate documented API
+  signatures from operative input flow, inventory declared MCP endpoints from
+  manifests/configuration, and record exact organization-scoped endpoint
+  approvals without globally trusting a host. See [0.20.5 scope](docs/releases/0.20.5.md).
 - **Research MCP (0.3.0)**: Recurring approved-source discovery, versioned
   research snapshots and queries for standards and vendor skills/plugins/projects.
   See [setup, tools and coverage limits](research_mcp/README.md). Collected research

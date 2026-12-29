@@ -511,11 +511,12 @@ function findingLabelText(id) {
     return entry ? `${entry.label} (${id})` : String(id || 'unknown finding');
 }
 
-function FindingName({ id }) {
+function FindingName({ id, finding }) {
     const labels = useFindingLabels();
     const entry = labels[id];
-    if (!entry) return <span className="finding-name">{String(id || 'Unknown finding')}</span>;
-    return <span className="finding-name" title={entry.plain || undefined}>{entry.label} <small className="finding-id">{id}</small></span>;
+    const contextual = contextualFindingLabel(finding);
+    if (!entry && !contextual) return <span className="finding-name">{String(id || 'Unknown finding')}</span>;
+    return <span className="finding-name" title={entry?.plain || undefined}>{contextual || entry.label} <small className="finding-id">{id}</small></span>;
 }
 
 /* ---- Shared download names, capped at 80 characters including the extension. ---- */
@@ -581,10 +582,34 @@ function sortedFixItems(fixSummary) {
         .map(entry => entry.item).filter(item => item && typeof item === 'object');
 }
 
+function contextualFindingLabel(finding) {
+    if (finding?.id === 'pii_email_address' && finding.organization_email_classification) {
+        const state = finding.organization_email_classification.classification;
+        if (state === 'accepted_business_contact') return 'Accepted organization contact email';
+        if (state === 'mixed_email_domains') return 'Organization and other email addresses';
+        if (state === 'outside_accepted_email_domains') return 'Email outside accepted organization domains';
+    }
+    if (!finding || !['unverified_mcp_server', 'insecure_mcp_transport'].includes(finding.id)) return null;
+    if (finding.endpoint_state === 'mentioned') return 'MCP endpoint reference';
+    if (finding.organization_approval?.state === 'approved_endpoint') return 'Organization-approved MCP connector';
+    if (finding.id === 'insecure_mcp_transport') return 'Unencrypted MCP endpoint';
+    if (finding.endpoint_state === 'configured') return 'Declared MCP connector';
+    if (finding.endpoint_state === 'requested') return 'Requested MCP connection';
+    if (finding.endpoint_state === 'unvalidated_configuration') return 'Unvalidated MCP configuration';
+    return null;
+}
+
+function findingDisplayLabel(finding) {
+    const contextual = contextualFindingLabel(finding);
+    return contextual ? `${contextual} (${finding.id})` : findingLabelText(finding.id);
+}
+
 function findingLocations(finding) {
     const locations = [];
     const add = (source) => {
         if (!source || typeof source !== 'object') return;
+        if (typeof source.json_pointer === 'string') locations.push(`Config ${source.json_pointer}`);
+        if (typeof source.configuration_pointer === 'string') locations.push(`Config ${source.configuration_pointer}`);
         const citation = source.citation;
         if (citation && typeof citation === 'object') {
             locations.push(`table ${citation.table ?? '?'} · column ${citation.column ?? '?'} · row ${citation.row ?? '?'}`);
@@ -593,6 +618,10 @@ function findingLocations(finding) {
         }
     };
     add(finding);
+    const emailClassification = finding?.organization_email_classification;
+    asArray(emailClassification?.outside_accepted_domains).forEach(domain => {
+        asArray(finding?.email_domain_accounting?.locations?.[domain]).forEach(add);
+    });
     asArray(finding?.observations).forEach(add);
     return [...new Set(locations)];
 }
@@ -943,9 +972,16 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
         asArray(file.findings).forEach(finding => {
             const reviewClass = classifyReviewClass(finding, role);
             const locations = findingLocations(finding);
-            push(`- **${findingLabelText(finding.id)}** · ${finding.severity || 'severity not reported'} · ${classifyFindingLabel(reviewClass)}${locations.length ? ` · ${locations.slice(0, 10).join('; ')}${locations.length > 10 ? ` (+${locations.length - 10} more)` : ''}` : ''}${finding.policy_disposition === 'allowed_by_policy' ? ' · allow-rule match (see company report)' : ''}`);
+            const endpointApproved = finding.organization_approval?.state === 'approved_endpoint';
+            const acceptedEmail = finding.organization_email_classification?.classification === 'accepted_business_contact';
+            push(`- **${findingDisplayLabel(finding)}** · ${endpointApproved ? 'Endpoint approved by supplied policy; technical provider-list check: ' : acceptedEmail ? 'Company-domain classification accepted; technical pattern check: ' : ''}${finding.severity || 'severity not reported'} · ${endpointApproved ? 'Endpoint approval recorded' : acceptedEmail ? 'Accepted organization contact data' : classifyFindingLabel(reviewClass)}${locations.length ? ` · ${locations.slice(0, 10).join('; ')}${locations.length > 10 ? ` (+${locations.length - 10} more)` : ''}` : ''}${!endpointApproved && finding.policy_disposition === 'allowed_by_policy' ? ' · allow-rule match (see company report)' : ''}`);
             if (!detailed) return;
             if (finding.description) push(`  - Description: ${mdText(finding.description)}`);
+            if (endpointApproved) push(`  - Endpoint approval: rule ${mdText(finding.organization_approval.rule_id, 200)}; ${mdText(finding.organization_approval.scope)} Broader policy requirements are shown in the company report.`);
+            if (finding.organization_email_classification) {
+                const email = finding.organization_email_classification;
+                push(`  - Organization email classification: ${evidenceLabel(email.classification)} · accepted matches ${countText(email.accepted_count)} · outside accepted domains ${countText(email.outside_accepted_count)} · complete domain accounting ${email.accounting_complete === true ? 'yes' : 'no'}. ${mdText(email.scope)}`);
+            }
             push(`  - Tier: ${finding.tier || 'review'} · Category: ${finding.finding_category || finding.category || 'signal'} · Subject: ${finding.subject || 'unknown'} · Action state: ${finding.action_state || 'present'} · Disposition: ${finding.disposition || 'unknown'}`);
             if (finding.policy_evaluation) {
                 push(`  - Policy response: ${finding.policy_evaluation.action} · source ${finding.policy_evaluation.source_channel}`);
@@ -1024,9 +1060,17 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
         scanResult.warnings.forEach(warning => push(`- ${mdText(warning)}`));
         push('');
     }
+    if (asArray(scanResult.connector_inventory?.servers).length) {
+        push('## Declared MCP connectors', '');
+        asArray(scanResult.connector_inventory.servers).forEach(server => {
+            push(`- ${mdText(server.server_name || 'Unnamed server', 200)}: ${mdText(server.endpoint || 'Endpoint could not be validated', 2200)} · ${mdText(server.path, 400)}${server.json_pointer ? ` · JSON ${mdText(server.json_pointer, 800)}` : ''} · Organization approval: ${evidenceLabel(server.approval || 'not_evaluated')}`);
+        });
+        push('', 'These are package declarations; a live connection and server identity have not been verified.', '');
+    }
     if (detailed) {
         push('## Complete package decision evidence', '');
         const evidence = {
+            connector_inventory: scanResult.connector_inventory,
             coverage: scanResult.coverage,
             policy_evaluation: scanResult.policy_evaluation,
             governance_profile: scanResult.governance_profile,
@@ -1931,7 +1975,7 @@ function DatabaseProfile({ profile }) {
         {!tables.length && <p>No tables were reported.</p>}
         {tables.map((table, index) => {
             const columns = asArray(table.columns);
-            const classes = [...new Set(columns.flatMap(column => asArray(column.data_classes)))];
+            const classes = [...new Set(columns.flatMap(column => asArray(column.organization_data_classes || column.data_classes)))];
             return <details key={`${table.name}:${index}`} className="db-table">
                 <summary><strong>{table.name || 'Unnamed table'}</strong> · {countText(table.row_count)} rows · {countText(table.rows_read)} read{table.skipped_reason ? ` · skipped (${evidenceLabel(table.skipped_reason)})` : ''} <DataClassBadges classes={classes} /></summary>
                 <div className="db-columns-scroll"><table className="db-columns">
@@ -1939,7 +1983,7 @@ function DatabaseProfile({ profile }) {
                     <thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Data found</th><th scope="col">Values scanned</th><th scope="col">Unreadable</th></tr></thead>
                     <tbody>{columns.map((column, i) => <tr key={`${column.name}:${i}`}>
                         <th scope="row">{column.name || '(unnamed)'}</th><td>{column.declared_type || 'not declared'}</td>
-                        <td>{asArray(column.data_classes).length ? <DataClassBadges classes={column.data_classes} /> : 'none detected'}</td>
+                        <td>{asArray(column.organization_data_classes || column.data_classes).length ? <DataClassBadges classes={column.organization_data_classes || column.data_classes} /> : 'none detected'}{column.organization_classification_scope && <p>{column.organization_classification_scope}</p>}</td>
                         <td>{countText(column.values_scanned)}</td><td>{countText(column.opaque_values)}</td>
                     </tr>)}</tbody>
                 </table></div>
@@ -1956,14 +2000,18 @@ function ReaderFinding({ finding, artifactRole }) {
     const locations = findingLocations(finding);
     const samples = asArray(finding.samples);
     const ruleId = finding.policy_rule_id || finding.policy_rule;
+    const endpointApproved = finding.organization_approval?.state === 'approved_endpoint';
+    const acceptedEmail = finding.organization_email_classification?.classification === 'accepted_business_contact';
     return <li className="reader-finding" data-reader-finding="true">
         <div className="reader-finding-heading">
-            <FindingName id={finding.id} />
-            <span className={`px-2 py-0.5 rounded-full text-[10px] ${findingPillClass(reviewClass)}`}>{classifyFindingLabel(reviewClass)}</span>
-            <span className="reader-severity">{finding.severity || 'severity not reported'}{finding.tier ? ` · ${finding.tier}` : ''}</span>
-            {finding.policy_disposition === 'allowed_by_policy' && <span className="reader-allowed">Allow-rule match{ruleId ? ` (${ruleId})` : ''}</span>}
+            <FindingName id={finding.id} finding={finding} />
+            {endpointApproved ? <span className="reader-allowed">Endpoint approved by policy ({finding.organization_approval.rule_id})</span> : acceptedEmail ? <span className="reader-allowed">Accepted company-domain contact data</span> : <span className={`px-2 py-0.5 rounded-full text-[10px] ${findingPillClass(reviewClass)}`}>{classifyFindingLabel(reviewClass)}</span>}
+            <span className="reader-severity">{endpointApproved ? 'Provider-list check: ' : acceptedEmail ? 'Pattern check: ' : ''}{finding.severity || 'severity not reported'}{finding.tier ? ` · ${finding.tier}` : ''}</span>
+            {!endpointApproved && finding.policy_disposition === 'allowed_by_policy' && <span className="reader-allowed">Allow-rule match{ruleId ? ` (${ruleId})` : ''}</span>}
         </div>
         {finding.description && <p>{finding.description}</p>}
+        {endpointApproved && <p>Organization approval covers this endpoint. Other findings and broader policy requirements remain in force; see the company report.</p>}
+        {finding.organization_email_classification && <p>Organization email classification: {countText(finding.organization_email_classification.accepted_count)} matches in accepted domains; {countText(finding.organization_email_classification.outside_accepted_count)} outside accepted domains. {finding.organization_email_classification.scope}</p>}
         <p className="reader-locations">{locations.length ? `Where: ${locations.slice(0, 20).join('; ')}${locations.length > 20 ? ` and ${locations.length - 20} more` : ''}` : 'Where: location not reported (whole-file finding).'}</p>
         {samples.length > 0 && <div className="reader-samples"><p>Samples, as reported by the scanner (database values arrive masked):</p><ul>{samples.slice(0, 10).map((sample, index) => <li key={index}><code>{String(sample).slice(0, 500)}</code></li>)}</ul>{samples.length > 10 && <p>{samples.length - 10} more samples are in the full data export.</p>}</div>}
         {finding.policy_evaluation && <p className="reader-meta">Instruction policy response: {evidenceLabel(finding.policy_evaluation.action)} · source {evidenceLabel(finding.policy_evaluation.source_channel)}</p>}

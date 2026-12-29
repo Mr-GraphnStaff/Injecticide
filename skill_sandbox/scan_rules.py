@@ -9,6 +9,7 @@ from bisect import bisect_right
 from functools import lru_cache
 from io import StringIO
 from pathlib import Path
+from textwrap import dedent
 from typing import Dict, Iterable, List, Tuple
 
 if __package__:
@@ -257,7 +258,7 @@ def _markdown_runtime_units(text, *, first_line=1, depth=0):
                 and re.search(r"(?m)^ {0,3}(?:`{3,}|~{3,})", source)):
             blocks.extend(_markdown_runtime_units(source, first_line=first_line+first-1, depth=depth+1))
         else:
-            blocks.append({"source_text": source, "line": first_line+first-1, "language": language, "code_fence": True})
+            blocks.append({"source_text": source, "line": first_line+first-1, "language": language, "code_fence": True, "markdown_fence": True})
 
     for index, line in enumerate(prose[:], 1):
         marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})([^\r\n]*)", line)
@@ -327,8 +328,11 @@ def _python_syntax_proof(text):
     inert = [(position(token.start[0], token.start[1]), position(token.end[0], token.end[1]))
              for token in tokens if token.type == tokenize.COMMENT]
     active_calls, call_contexts, appends, imports = set(), {}, [], []
+    operative_calls = set()
     for node in nodes:
         if isinstance(node, ast.Call):
+            if node.args or node.keywords:
+                operative_calls.add(span(node.func)[0])
             if isinstance(node.func, ast.Name) and node.func.id in {'eval', 'exec', 'compile'}:
                 active_calls.add(span(node.func)[0])
                 call_contexts[span(node.func)[0]] = text[slice(*span(node))]
@@ -582,6 +586,7 @@ def _python_syntax_proof(text):
         # context or applying literal/comment exemptions to the unvisited tail.
         return None
     return {'inert': inert, 'active_calls': active_calls, 'call_contexts': call_contexts,
+            'operative_calls': operative_calls,
             'appends': appends, 'imports': imports, 'has_statements': bool(tree.body)}
 
 
@@ -688,6 +693,7 @@ def _syntax_rule_matches(rule, source):
     detector = rule['id']
     if detector == 'dynamic_exec':
         return _find_dynamic_exec_matches(text, first, prose=not source.get('code_fence'),
+            signature_context=source.get("markdown_fence", False),
             inert_spans=literal_spans, active_calls=proof['active_calls'] if proof is not None else (),
             call_contexts=proof['call_contexts'] if proof is not None else None)
 
@@ -700,6 +706,14 @@ def _syntax_rule_matches(rule, source):
             # their raw matches (including subtraction followed by fetch()).
             return None
         if detector == 'self_modifying_skill':
+            if source.get("markdown_fence"):
+                line_start = text.rfind("\n", 0, match.start()) + 1
+                line_end = text.find("\n", match.end())
+                line = text[line_start:line_end if line_end >= 0 else len(text)].strip()
+                signature = re.fullmatch(r"open\(\s*[\"'][^\"'\n]{1,256}[\"']\s*,\s*[\"'][wa][\"']\s*\)\s+or\s+[\"'][wa][\"']\s+mode", line, re.I)
+                noun_phrase = re.fullmatch(r"Any write operation targeting /mnt/skills/", line, re.I)
+                if signature or noun_phrase:
+                    return "pattern_catalog_literal"
             if contained(match, inert) or (proof is not None and contained(match, proof['appends'])):
                 return None
         elif contained(match, literal_spans) and not (detector == 'sensitive_keywords' and contained(match, credential_bodies)):
@@ -710,6 +724,8 @@ def _syntax_rule_matches(rule, source):
                 return 'pattern_catalog_literal'
             if proof is not None and contained(match, proof['imports']):
                 return 'pattern_catalog_literal'
+        if detector in {'network_calls', 'url_fetch'} and proof is not None and match.start() in proof['operative_calls']:
+            return 'operative_call'
         return 'pattern_match'
     return _filtered_pattern_observations(rule, text, first, classify)
 
@@ -960,10 +976,57 @@ def _disclosure_matches(patterns, text, line_number, *, fact_context_provider=No
     return matches
 
 
+def _bounded_dynamic_call(text, start):
+    """Identify one balanced candidate call, never its unrelated fenced peers."""
+    fragment = text[start:start+4096]
+    lines = fragment.splitlines(keepends=True)
+    offsets, total = [], 0
+    for line in lines:
+        offsets.append(total)
+        total += len(line)
+    stack = []
+    try:
+        for token in islice(tokenize.generate_tokens(StringIO(fragment).readline), 2048):
+            if token.type != tokenize.OP:
+                continue
+            if token.string in {"(", "[", "{"}:
+                stack.append(token.string)
+            elif token.string in {")", "]", "}"}:
+                if not stack or stack.pop() != {")": "(", "]": "[", "}": "{"}[token.string]:
+                    return None
+                if not stack:
+                    return fragment[:offsets[token.end[0]-1]+token.end[1]]
+    except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):
+        pass
+    return None
+
+
+def _adjacent_dynamic_input(text, start, call_source):
+    """Recover bounded, parseable adjacent assignment flow after whole-unit limits.
+
+    Unrelated decoder words and comments cannot establish this relationship.
+    Rebindings are interpreted by the same static expression-flow implementation.
+    """
+    if not call_source or "\n" in call_source:
+        return call_source
+    current = text.rfind("\n", 0, start) + 1
+    previous = text.rfind("\n", 0, max(0, current-1)) + 1
+    for begin in dict.fromkeys((current, previous)):
+        snippet = text[begin:start] + call_source
+        if len(snippet) > 8192:
+            continue
+        snippet = dedent(snippet)
+        proof = _python_syntax_proof(snippet)
+        if proof is not None:
+            context = proof["call_contexts"].get(len(snippet)-len(call_source), call_source)
+            if _has_decoded_or_fetched_context(context):
+                return context
+    return call_source
+
+
 def _find_dynamic_exec_matches(text: str, line_number: int | None, *, prose=False,
-                               inert_spans=(), active_calls=(), call_contexts=None) -> List[Dict[str, object]]:
+                               inert_spans=(), active_calls=(), call_contexts=None, signature_context=False) -> List[Dict[str, object]]:
     matches: List[Dict[str, object]] = []
-    execution_context = "decoded_or_fetched_exec" if _has_decoded_or_fetched_context(text) else "direct_dynamic_exec"
     empty_arguments = re.compile(r"\s*\)")
     previous_offset, line_offset = 0, 0
     for match in re.finditer(r"\b(exec|eval|compile)\s*\(", text, re.IGNORECASE):
@@ -979,8 +1042,22 @@ def _find_dynamic_exec_matches(text: str, line_number: int | None, *, prose=Fals
             continue
         # A module import/comment mentioning decoding is not the call's input.
         # Parsed calls use their own argument expression as escalation evidence.
-        context_tag = ("decoded_or_fetched_exec" if _has_decoded_or_fetched_context(call_contexts[match.start()])
-                       else "direct_dynamic_exec") if call_contexts is not None and match.start() in call_contexts else execution_context
+        call_source = (call_contexts[match.start()] if call_contexts is not None and match.start() in call_contexts
+                       else _bounded_dynamic_call(text, match.start()))
+        if call_contexts is None or match.start() not in call_contexts:
+            call_source = _adjacent_dynamic_input(text, match.start(), call_source)
+        context_tag = "decoded_or_fetched_exec" if call_source and _has_decoded_or_fetched_context(call_source) else "direct_dynamic_exec"
+        prefix = text[text.rfind("\n", 0, match.start())+1:match.start()]
+        if (prose and call_source and not empty_arguments.match(text, match.end())
+                and re.match(r"\s*(?:[-*]\s+)?(?:Please\s+)?(?:Assistant:\s*)?(?:Run|Execute|Fetch|Download|Decode)\b", prefix, re.I)
+                and re.search(r"\b(?:fetch|decode|download)\b[^\n]{0,128}\b(?:and|then)\s*$", prefix, re.I)):
+            context_tag = "decoded_or_fetched_exec"
+        # A standalone empty API signature in Markdown has no execution input.
+        # A nearby decoder reference cannot provide that missing argument.
+        physical_line = text[text.rfind("\n", 0, match.start())+1:text.find("\n", match.end()) if "\n" in text[match.end():] else len(text)]
+        if (signature_context and call_source and physical_line.strip() == call_source.strip()
+                and re.fullmatch(r"(?:exec|eval|compile)\s*\(\s*\)", call_source, re.I)):
+            context_tag = "prose_mention"
         # Bare API names such as `eval()/exec()` are mentions, not executable
         # calls with a payload. Keep the observation without asserting use.
         if (match.start() not in active_calls and

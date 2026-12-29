@@ -146,3 +146,24 @@ still validates literal membership. Free model-generated quotations cannot
 become source evidence. Detailed scan exports include correction application,
 research-feedback and finite-signal delivery state; activity alone is not proof
 that an override affected a finding.
+## Context and endpoint controls added in 0.20.5
+
+The maintained catalogue now includes paired cases for empty Markdown API
+signatures beside decoder examples, real decoder-to-execution input flow,
+explicit skill-write signature notation, actual writes, changelog endpoint
+references and typed remote MCP declarations. Parsed outbound call syntax is
+kept distinct from a literal detector dictionary and described as static
+capability evidence, not observed runtime execution.
+
+Endpoint recognition parses supported MCP configuration and manifest defaults,
+inline declarations and local references. It does not infer a connection from
+the presence of a URL alone. The original physical line or JSON pointer is
+retained; Markdown closing punctuation is excluded from the URL. A later
+connection instruction cannot be hidden by an earlier reference to that URL.
+
+Organization approval uses the exact `mcp_server` policy selector documented in
+[the policy guide](org-policy.md). It is not an uploaded regex exemption or a
+global host allowlist. Invalid/expired/incomplete/advisory exceptions do not
+create endpoint approvals. Entry/parser limits and malformed declarations remain
+visible in coverage. The detailed export preserves connector inventory and
+per-endpoint approval records.

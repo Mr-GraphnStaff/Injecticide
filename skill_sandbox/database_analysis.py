@@ -19,6 +19,12 @@ ZIP (PK 03 04), gzip (RFC 1952: 1F 8B), zlib (RFC 1950 CMF/FLG check).
 """
 from __future__ import annotations
 
+from copy import deepcopy
+if __package__:
+    from .email_domain_policy import merge_email_accounting
+else:
+    from email_domain_policy import merge_email_accounting
+
 import base64
 import binascii
 import gzip
@@ -1166,8 +1172,12 @@ def _merge_into(merged: Dict[Tuple, Dict], finding: Dict[str, object]):
     existing = merged.get(key)
     if existing is None:
         merged[key] = dict(finding, observations=list(finding.get("observations", []))[:MAX_OBSERVATIONS])
+        if isinstance(finding.get('email_domain_accounting'), dict):
+            merged[key]['email_domain_accounting'] = deepcopy(finding['email_domain_accounting'])
         return
     existing["count"] = int(existing.get("count") or 0) + int(finding.get("count") or 0)
+    if existing.get('id') == 'pii_email_address':
+        merge_email_accounting(existing, finding)
     stronger = TIER_RANK.get(finding.get("tier"), 9) < TIER_RANK.get(existing.get("tier"), 9)
     if stronger:
         for field in ("tier", "severity", "disposition", "is_actionable", "counts_for_governance", "action_state",
@@ -1195,7 +1205,10 @@ def _merge_into(merged: Dict[Tuple, Dict], finding: Dict[str, object]):
 
 def _cite(findings, citations: List[Dict[str, object]]):
     for finding in findings:
-        for observation in finding.get("observations", []):
+        locations = list(finding.get("observations", []))
+        for domain_locations in (finding.get('email_domain_accounting', {}).get('locations') or {}).values():
+            locations.extend(domain_locations)
+        for observation in locations:
             line = observation.get("line")
             if isinstance(line, int) and 1 <= line <= len(citations):
                 observation["citation"] = dict(citations[line - 1])
