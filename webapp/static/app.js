@@ -531,13 +531,13 @@ function injecticideVersionLabel(buildInfo, fallback) {
     return slugifyFilename(raw).slice(0, 40) || 'unknown';
 }
 
-function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stripExtension = false }) {
+function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stripExtension = false, timestamp = filenameTimestamp() }) {
     let base = String(name || '').trim();
     if (stripExtension) base = base.replace(/\.[a-z0-9]{1,8}$/i, '');
     const extension = /^[a-z0-9]{1,8}$/i.test(String(ext || '')) ? String(ext).toLowerCase() : 'bin';
     const type = slugifyFilename(String(kind || 'export')).replace(/\./g, '-').slice(0, 20).replace(/-+$/, '') || 'export';
     const version = injecticideVersionLabel(buildInfo, fallbackVersion).slice(0, 12);
-    const suffix = `-injecticide-${version}-${filenameTimestamp()}-${type}.${extension}`;
+    const suffix = `-injecticide-${version}-${timestamp}-${type}.${extension}`;
     const budget = Math.min(32, 80 - suffix.length);
     let stem = slugifyFilename(base).replace(/\./g, '-').replace(/^-+|-+$/g, '') || 'untitled';
     if (stem.length > budget) {
@@ -550,9 +550,9 @@ function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stri
     return stem + suffix;
 }
 
-function scanDownloadName(result, buildInfo, kind, ext) {
+function scanDownloadName(result, buildInfo, kind, ext, timestamp) {
     return injecticideFilename({ name: result?.filename || 'skill-scan', kind, ext, buildInfo,
-        fallbackVersion: result?.scanner_metadata?.scanner_version, stripExtension: true });
+        fallbackVersion: result?.scanner_metadata?.scanner_version, stripExtension: true, timestamp });
 }
 
 /* ---- Shared helpers for fix items, policy, files and databases. ---- */
@@ -2204,15 +2204,260 @@ function ArchitectureOverview({ overview, onOpenFile }) {
     </div>;
 }
 
+// The hierarchy partitions the complete analyzed graph. Paging affects only the
+// current drawing; it never removes a component from the hierarchy or JSON.
+function componentHierarchy(graph) {
+    const groups = new Map(), owner = new Map(), byId = new Map(graph.nodes.map(n => [n.id, n]));
+    function group(id, label, parent = null, basis = 'Grouped by component type') {
+        if (!groups.has(id)) {
+            groups.set(id, {id, label, parent, basis, children: [], members: new Set()});
+            if (parent) groups.get(parent).children.push({group: id});
+        }
+        return groups.get(id);
+    }
+    group('root', 'System overview', null, 'Static source relationships; runtime unverified');
+    const categories = [ ['skills','Skills'], ['mcp','MCP servers'], ['tools','Tools & code'],
+        ['resources','Package resources'], ['external','External systems'], ['capabilities','Capabilities'],
+        ['approvals','Approval mentions'], ['unresolved','Unresolved references'] ];
+    categories.forEach(([id,label]) => group(id,label,'root'));
+    const skillRoots = [...new Set(graph.nodes.filter(n => n.path && /(^|\/)skill\.md$/i.test(n.path))
+        .map(n => n.path.split('/').slice(0,-1).join('/')))].sort((a,b)=>b.length-a.length || a.localeCompare(b));
+    function fileGroup(node) {
+        const root = skillRoots.find(path => !path || node.path.startsWith(path + '/'));
+        let parent = 'resources', relative = node.path;
+        if (root !== undefined) {
+            parent = 'skill:' + root;
+            group(parent, root.split('/').pop() || 'Root skill', 'skills', 'Grouped by the nearest packaged SKILL.md directory');
+            relative = root ? node.path.slice(root.length + 1) : node.path;
+        }
+        const folders = relative.split('/').slice(0,-1);
+        for (const folder of folders) {
+            const id = parent + '/' + folder;
+            group(id, folder, parent, 'Grouped by package directory'); parent = id;
+        }
+        return parent;
+    }
+    for (const node of graph.nodes) {
+        const kind = node.kind;
+        const parent = node.path ? fileGroup(node) : kind === 'mcp' ? 'mcp'
+            : ['tool','code','memory'].includes(kind) ? 'tools'
+            : ['retrieval','output','external_reference'].includes(kind) ? 'external'
+            : kind === 'approval' ? 'approvals' : kind === 'unresolved_reference' ? 'unresolved'
+            : kind === 'capability' ? 'capabilities' : 'resources';
+        owner.set(node.id, parent);
+        groups.get(parent).children.push({node: node.id});
+        for (let id = parent; id; id = groups.get(id).parent) groups.get(id).members.add(node.id);
+    }
+    for (const item of groups.values()) item.children = item.children.filter(child => !child.group || groups.get(child.group).members.size)
+        .sort((a,b) => Number(Boolean(b.group))-Number(Boolean(a.group)) ||
+            (a.group ? groups.get(a.group).label : byId.get(a.node).label).localeCompare(b.group ? groups.get(b.group).label : byId.get(b.node).label));
+    return {groups, owner, byId, graph};
+}
+
+function componentChildren(tree, group) {
+    return group.id === 'root' ? [
+        ...tree.groups.get('skills').children,
+        ...group.children.filter(child => child.group !== 'skills')
+    ] : group.children;
+}
+
+function groupEdgePath(a,b) {
+    const sx=a.x+220,sy=a.y+50,tx=b.x,ty=b.y+50;
+    if (a.y===b.y && b.x-a.x===300) return `M${sx} ${sy} H${tx}`;
+    // Use the gutters below cards and beside columns. A long same-row edge
+    // must not disappear under an intermediate card and imply a false chain.
+    const lane=Math.max(a.y,b.y)+125;
+    return `M${sx} ${sy} H${sx+20} V${lane} H${tx-20} V${ty} H${tx}`;
+}
+
+function componentView(tree, groupId = 'root', page = 0) {
+    const group = tree.groups.get(groupId), pageSize = 18;
+    const allChildren = componentChildren(tree,group);
+    const pages = Math.max(1, Math.ceil(allChildren.length/pageSize));
+    page = Math.min(Math.max(0,page),pages-1);
+    const children = allChildren.slice(page*pageSize,(page+1)*pageSize), assignment = new Map(), entries = [];
+    const breadcrumb = [];
+    for (let current = group; current; current = tree.groups.get(current.parent)) breadcrumb.unshift({id:current.id,label:current.label});
+    for (const child of children) {
+        const item = child.group ? tree.groups.get(child.group) : tree.byId.get(child.node);
+        const id = child.group ? 'group:' + child.group : child.node;
+        const members = child.group ? item.members : new Set([child.node]);
+        for (const member of members) assignment.set(member,id);
+        entries.push({id, group:child.group || null, label:child.group ? item.label : item.path?.split('/').pop() || item.label,
+            kind:child.group ? (child.group.startsWith('skill:') || child.group === 'skills' ? 'skill' : child.group === 'mcp' ? 'mcp' : 'artifact') : item.kind,
+            count:members.size, boundary:false});
+    }
+    function outsideGroup(id) {
+        let item = tree.groups.get(tree.owner.get(id));
+        // An outside skill keeps its identity; other systems use their category.
+        while (item.parent && tree.groups.get(item.parent).parent && !item.id.startsWith('skill:')) item = tree.groups.get(item.parent);
+        while (item.id.startsWith('skill:') && item.parent.startsWith('skill:')) item = tree.groups.get(item.parent);
+        return item;
+    }
+    const boundaryCounts = new Map();
+    for (const edge of tree.graph.edges) {
+        const a = assignment.has(edge.source), b = assignment.has(edge.target);
+        if (a === b) continue;
+        const other = a ? edge.target : edge.source;
+        if (group.members.has(other)) continue; // collapsed elsewhere on a sibling page
+        const outside = outsideGroup(other);
+        boundaryCounts.set(outside.id,(boundaryCounts.get(outside.id)||0)+1);
+    }
+    const boundaries = [...boundaryCounts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,6);
+    for (const [id] of boundaries) {
+        const outside = tree.groups.get(id), bid = 'boundary:' + id;
+        entries.push({id:bid,group:id,label:'Outside: ' + outside.label,kind:'external_reference',
+            count:[...outside.members].filter(member=>!group.members.has(member)).length,boundary:true});
+        for (const member of outside.members) if (!group.members.has(member)) assignment.set(member,bid);
+    }
+    const pairs = new Map(); let collapsed = 0, excluded = 0;
+    for (const edge of tree.graph.edges) {
+        if (!group.members.has(edge.source) && !group.members.has(edge.target)) continue;
+        const source = assignment.get(edge.source), target = assignment.get(edge.target);
+        if (!source || !target) {excluded++;continue;}
+        if (source === target) {collapsed++;continue;}
+        const key = JSON.stringify([source,target]);
+        if (!pairs.has(key)) pairs.set(key,{id:'link'+pairs.size,source,target,untrusted:false,write:false,source_edge_ids:[],evidence:[]});
+        const pair = pairs.get(key); pair.untrusted ||= edge.untrusted; pair.write ||= edge.write;
+        pair.source_edge_ids.push(edge.id);
+        if (pair.evidence.length < 5) pair.evidence.push(...(edge.evidence || []).slice(0,5-pair.evidence.length));
+    }
+    const allEdges = [...pairs.values()], edges = allEdges.slice(0,100);
+    const nodes = entries.map((entry,index)=>({id:entry.id,kind:entry.kind,label:entry.label.slice(0,160),
+        x:40+(index%3)*300,y:30+Math.floor(index/3)*150,trust:'unknown',sensitivity:'unknown',
+        controls:entry.boundary ? 'Outside selected group. Static relationship; runtime unverified.' :
+            `${entry.count} analyzed components. ${entry.group ? tree.groups.get(entry.group).basis : 'Source: '+(tree.byId.get(entry.id).path || tree.byId.get(entry.id).sources?.join('; ') || 'static evidence')}`.slice(0,1000)}));
+    const scope = `${breadcrumb.map(b=>b.label).join(' / ')} · Page ${page+1}/${pages} · ${group.members.size} components in scope`;
+    const sourceEdges=tree.graph.edges.filter(edge=>group.members.has(edge.source)||group.members.has(edge.target));
+    const referencedIds=new Set(sourceEdges.flatMap(edge=>[edge.source,edge.target]));
+    return {schema:'injecticide-group-view/v1',group_id:groupId,page:page+1,pages,breadcrumb,scope,
+        grouping_basis:group.basis,runtime_verified:false,entries,collapsed_relationships:collapsed,
+        not_drawn_relationships:excluded,not_drawn_connections:Math.max(0,allEdges.length-edges.length),
+        not_drawn_boundary_groups:Math.max(0,boundaryCounts.size-boundaries.length),
+        collapsed_children:allChildren.length-children.length,
+        map:{schema_version:1,name:breadcrumb.map(b=>b.label).join(' / ').slice(0,160),nodes,
+            edges:edges.map(({id,source,target,untrusted,write})=>({id,source,target,untrusted,write}))},
+        connections:edges, source_nodes:tree.graph.nodes.filter(node=>group.members.has(node.id)),
+        boundary_source_nodes:tree.graph.nodes.filter(node=>referencedIds.has(node.id)&&!group.members.has(node.id)),
+        source_edges:sourceEdges};
+}
+
+// Uncompressed ZIP with UTF-8 names. One download avoids browser multi-download
+// blocking. PNGs are already compressed; no dependency or remote service needed.
+async function groupExportZip(files) {
+    const encoder = new TextEncoder(), records = [], directory = []; let offset = 0, bytes = 0;
+    function header(size) {const data = new Uint8Array(size);return [data,new DataView(data.buffer)];}
+    for (const file of files) {
+        const name = encoder.encode(file.name), data = new Uint8Array(await file.blob.arrayBuffer());
+        bytes += data.length;
+        if (bytes > 128*1024*1024) throw Error('Export exceeds 128 MiB. Export a smaller group.');
+        let crc = 0xffffffff;
+        for (const byte of data) {crc ^= byte;for(let bit=0;bit<8;bit++) crc = (crc>>>1)^((crc&1)?0xedb88320:0);}
+        crc = (crc^0xffffffff)>>>0;
+        const [local,lv] = header(30);lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x800,true);
+        lv.setUint16(12,0x21,true); // Valid DOS date: 1980-01-01; deterministic archive metadata.
+        lv.setUint32(14,crc,true);lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,name.length,true);
+        records.push(local,name,data);
+        const [central,cv] = header(46);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x800,true);
+        cv.setUint16(14,0x21,true);
+        cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,name.length,true);cv.setUint32(42,offset,true);
+        directory.push(central,name);offset += local.length+name.length+data.length;
+    }
+    const [end,ev] = header(22);ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+    ev.setUint32(12,directory.reduce((sum,d)=>sum+d.length,0),true);ev.setUint32(16,offset,true);
+    return new Blob([...records,...directory,end],{type:'application/zip'});
+}
+
+function GroupedArchitecture({result,onOpenFile,buildInfo}) {
+    const graph = result.process_diagram.component_graph;
+    const tree = React.useMemo(()=>componentHierarchy(graph),[graph]);
+    const [groupId,setGroupId] = useState('root'), [page,setPage] = useState(0), [selected,setSelected] = useState(null);
+    const [busy,setBusy] = useState(false), [message,setMessage] = useState('');
+    const exportTimestamp = React.useMemo(()=>filenameTimestamp(),[result]);
+    const view = React.useMemo(()=>componentView(tree,groupId,page),[tree,groupId,page]);
+    function open(id) {setGroupId(id);setPage(0);setSelected(null);}
+    const filename = (kind,ext)=>scanDownloadName(result,buildInfo,kind,ext,exportTimestamp);
+    // Put both identities first: the shared filename helper bounds kind labels.
+    const stem = (item)=>'group-'+[...tree.groups.keys()].indexOf(item.group_id)+'-p'+String(item.page).padStart(2,'0')+'-'+
+        item.breadcrumb.slice(1).map(b=>b.label).join('-').replace(/[^a-z0-9-]+/gi,'-').slice(0,70)+
+        (item.group_id==='root'?'overview':'');
+    const legend = 'Groups collapse supporting files. Outside = boundary group. Gold = declared untrusted content or writes. Runtime unverified.';
+    const exportView = item => ({...item,artifact_sha256:result.governance_evidence?.artifact_sha256 || null,
+        analysis_limits:graph.limits || [],analysis_scope:graph.scope});
+    function saveBlob(blob,name) {const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+    async function png(item) {return downloadMapPng(item.map,'',{...MAP_KINDS,approval:'Approval mention · unverified'},{returnBlob:true,scope:item.scope,groupedRouting:true,
+        boundaryIds:item.entries.filter(entry=>entry.boundary).map(entry=>entry.id),
+        nodeDetails:Object.fromEntries(item.entries.map(entry=>[entry.id,entry.group?`${entry.count} analyzed components`:'Static source evidence'])),
+        legend:`${legend} ${item.not_drawn_relationships} source relationships not drawn on this page; see paired JSON.`});}
+    async function exportPng() {
+        setBusy(true);try {saveBlob(await png(view),filename(stem(view),'png'));setMessage('PNG exported. Export JSON for full scope and evidence.');}
+        catch(error){setMessage(error.message);}finally{setBusy(false);}
+    }
+    async function exportAll() {
+        setBusy(true);setMessage('Preparing group exports…');
+        try {
+            const files = [], manifest = []; let totalBytes = 0;
+            for (const group of tree.groups.values()) {
+                if (!group.members.size) continue;
+                const pages = Math.max(1,Math.ceil(componentChildren(tree,group).length/18));
+                for (let page=0;page<pages;page++) {
+                    const item = componentView(tree,group.id,page), name=stem(item);
+                    setMessage(`Exporting ${item.breadcrumb.map(b=>b.label).join(' / ')} — page ${page+1}/${pages}`);
+                    const json=new Blob([JSON.stringify(exportView(item),null,2)]),image=await png(item);
+                    totalBytes += json.size+image.size;
+                    if (totalBytes>128*1024*1024) throw Error('Export exceeds 128 MiB. Export individual groups instead.');
+                    files.push({name:name+'.json',blob:json},{name:name+'.png',blob:image});
+                    manifest.push({group_id:group.id,breadcrumb:item.breadcrumb,page:page+1,pages,json:name+'.json',png:name+'.png'});
+                    await new Promise(resolve=>setTimeout(resolve,0));
+                }
+            }
+            files.push({name:'manifest.json',blob:new Blob([JSON.stringify({schema:'injecticide-group-export/v1',
+                artifact_sha256:result.governance_evidence?.artifact_sha256,runtime_verified:false,views:manifest},null,2)])});
+            saveBlob(await groupExportZip(files),filename('all-groups','zip'));setMessage(`Exported ${manifest.length} paired PNG/JSON views.`);
+        } catch(error){setMessage(`Export failed: ${error.message}`);}finally{setBusy(false);}
+    }
+    const current = tree.groups.get(groupId), selectedNode = selected && tree.byId.get(selected);
+    const width=940,height=Math.max(210,Math.ceil(view.entries.length/3)*150+50);
+    const positions=new Map(view.map.nodes.map(n=>[n.id,n]));
+    return <section className="group-explorer" data-group-explorer="true" aria-label="Grouped architecture">
+        <h3>Architecture explorer</h3><p>Start with skills, MCP servers and supporting systems. Open a group to drill down to files and connection evidence.</p>
+        <nav aria-label="Diagram breadcrumbs">{view.breadcrumb.map((crumb,index)=><React.Fragment key={crumb.id}>{index>0 && <span> / </span>}<button type="button" aria-current={crumb.id===groupId?'page':undefined} onClick={()=>open(crumb.id)}>{crumb.label}</button></React.Fragment>)}</nav>
+        <p>{current.basis}. Static references describe relationships; execution and approval enforcement remain unverified.</p>
+        <div className="process-toolbar"><button disabled={busy||!view.entries.length} onClick={exportPng}>Export group PNG</button>
+            <button disabled={busy} onClick={()=>downloadProcessFile(exportView(view),filename(stem(view),'json'),'application/json')}>Export group JSON</button>
+            <button disabled={busy||!graph.nodes.length} onClick={exportAll}>Export all groups (PNG + JSON)</button></div>
+        <p role="status">{message || `${current.members.size} components in this group · ${view.collapsed_children} children on other pages · ${view.collapsed_relationships} relationships inside collapsed groups.`}</p>
+        <div className="process-toolbar"><button disabled={page===0} onClick={()=>{setPage(page-1);setSelected(null);}}>Previous diagram page</button><span>Page {view.page} of {view.pages}</span><button disabled={view.page>=view.pages} onClick={()=>{setPage(page+1);setSelected(null);}}>Next diagram page</button></div>
+        <p className="process-note">{legend} {view.not_drawn_relationships} relationships and {view.not_drawn_boundary_groups} boundary groups are outside this page. {view.not_drawn_connections} additional connections are recorded in JSON.</p>
+        {!!graph.limits?.length && <p className="home-warning">The underlying scan has {graph.limits.length} recorded limits. This hierarchy covers analyzed components; it does not establish complete package or runtime coverage.</p>}
+        <div className="group-diagram-scroll" tabIndex={0} aria-label="Group diagram; scroll to explore"><div className="group-diagram" style={{width,height}}>
+            <svg width={width} height={height} aria-hidden="true"><defs><marker id="group-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8" fill="#91cbbb"/></marker></defs>{view.map.edges.map(edge=>{
+                const a=positions.get(edge.source),b=positions.get(edge.target);return <path key={edge.id} d={groupEdgePath(a,b)} className={`group-edge${edge.untrusted||edge.write?' flagged':''}`} markerEnd="url(#group-arrow)"/>;
+            })}</svg>
+            {view.entries.map((entry,index)=><button key={entry.id} type="button" className={`group-node kind-${entry.kind}${entry.boundary?' boundary':''}`} style={{left:40+(index%3)*300,top:30+Math.floor(index/3)*150}}
+                onClick={()=>entry.group?open(entry.group):setSelected(entry.id)}><span>{entry.boundary?'Outside selected group':entry.group?'Open group':entry.kind==='approval'?'Approval mention · unverified':MAP_KINDS[entry.kind] || entry.kind}</span><strong>{entry.label}</strong><small>{entry.group?`${entry.count} components · drill down`:'Inspect source & connections'}</small></button>)}
+        </div></div>
+        {selectedNode && <section className="process-inspector"><h4>{selectedNode.path || selectedNode.label}</h4><p>{selectedNode.evidence || 'Package component identified by static analysis.'} Runtime unverified.</p>
+            {selectedNode.kind==='unresolved_reference' && <p>STATUS: UNKNOWN — UNVERIFIED. Reference status: {selectedNode.status || 'unresolved'}.</p>}
+            {selectedNode.path && <button onClick={()=>onOpenFile(selectedNode.path)}>Open file evidence</button>}
+            {!!selectedNode.finding_ids?.length && <p>Finding types: {selectedNode.finding_ids.join(', ')}</p>}
+            <ul>{graph.edges.filter(e=>e.source===selected||e.target===selected).slice(0,100).map(edge=><li key={edge.id}>{tree.byId.get(edge.source)?.label} → {tree.byId.get(edge.target)?.label}
+                <ul>{(edge.evidence||[]).map((e,index)=><li key={index}>{e.label} · {e.status} · <button onClick={()=>onOpenFile(e.citation.path)}>{e.citation.path}{e.citation.line_accuracy==='exact'?`:${e.citation.line}`:' (file citation)'}</button></li>)}</ul></li>)}</ul>
+            {graph.edges.filter(e=>e.source===selected||e.target===selected).length>100 && <p>First 100 connections shown; export group JSON for all connection evidence.</p>}</section>}
+    </section>;
+}
+
 function ArchitectureViews({ result, onOpenFile, onAddToPlayground, buildInfo }) {
     const overview = result.process_diagram?.overview;
-    const [view, setView] = useState(overview ? 'overview' : 'all');
+    const grouped = result.process_diagram?.component_graph;
+    const [view, setView] = useState(grouped ? 'groups' : overview ? 'overview' : 'all');
     return <section className="architecture-views" aria-label="Skill architecture">
         <div className="process-toolbar architecture-view-switch" role="group" aria-label="Architecture view">
+            {grouped && <button type="button" aria-pressed={view === 'groups'} onClick={() => setView('groups')}>Grouped explorer</button>}
             <button type="button" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>Architecture overview</button>
             <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>All files map</button>
         </div>
-        {view === 'overview' ? <ArchitectureOverview overview={overview} onOpenFile={onOpenFile} />
+        {view === 'groups' ? <GroupedArchitecture result={result} onOpenFile={onOpenFile} buildInfo={buildInfo} /> : view === 'overview' ? <ArchitectureOverview overview={overview} onOpenFile={onOpenFile} />
             : <SkillProcessDiagram result={result} onAddToPlayground={onAddToPlayground} buildInfo={buildInfo} />}
     </section>;
 }

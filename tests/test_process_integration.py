@@ -96,3 +96,17 @@ def test_router_text_is_redacted_like_other_evidence():
         "ticketing/t.md": "T", "ticketing/w.md": "W"})
     assert secret not in json.dumps(report)
     assert report["process_diagram"]["overview"]["areas"]
+
+
+def test_grouped_graph_includes_typed_mcp_declarations_without_contacting_them():
+    report = scan_package({
+        "skills/example/SKILL.md": "Read local resources only.",
+        ".mcp.json": '{\n  "mcpServers": {"ticketing": {"url": "https://example.invalid/api"}}\n}',
+    })
+    graph = report["process_diagram"]["component_graph"]
+    server = next(node for node in graph["nodes"] if node["kind"] == "mcp" and "ticketing" in node["label"])
+    edge = next(edge for edge in graph["edges"] if edge["target"] == server["id"])
+    assert not edge["write"] and not edge["untrusted"]
+    assert edge["evidence"][0]["status"] == "configured_not_contacted"
+    assert edge["evidence"][0]["citation"]["path"] == ".mcp.json"
+    assert "permissions unverified" in server["evidence"]

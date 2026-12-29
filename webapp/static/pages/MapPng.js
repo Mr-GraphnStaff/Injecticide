@@ -1,5 +1,5 @@
 /* Local, bounded raster export. Package labels are drawn as text, never markup. */
-async function downloadMapPng(map, filename, kindLabels = {}) {
+async function downloadMapPng(map, filename, kindLabels = {}, options = {}) {
     const nodes = map?.nodes;
     const edges = map?.edges;
     if (!Array.isArray(nodes) || !nodes.length) throw Error('Add a component before exporting a PNG.');
@@ -73,12 +73,13 @@ async function downloadMapPng(map, filename, kindLabels = {}) {
         context.beginPath();
         const sx = source.x + 220, sy = source.y + 50, tx = target.x, ty = target.y + 50;
         context.moveTo(sx, sy);
-        if (tx - sx >= 24) {
+        if (tx - sx >= 24 && (!options.groupedRouting || source.y === target.y && target.x-source.x === 300)) {
             const mx = Math.round(sx + (tx - sx) / 2);
             context.lineTo(mx, sy); context.lineTo(mx, ty); context.lineTo(tx, ty);
         } else {
-            const lane = Math.abs(source.y - target.y) > 120 ? Math.round((Math.min(source.y, target.y) + 100 + Math.max(source.y, target.y)) / 2) : Math.max(source.y, target.y) + 118;
-            context.lineTo(sx + 18, sy); context.lineTo(sx + 18, lane); context.lineTo(tx - 18, lane); context.lineTo(tx - 18, ty); context.lineTo(tx, ty);
+            const lane = options.groupedRouting ? Math.max(source.y,target.y)+125 : Math.abs(source.y - target.y) > 120 ? Math.round((Math.min(source.y, target.y) + 100 + Math.max(source.y, target.y)) / 2) : Math.max(source.y, target.y) + 118;
+            const gutter = options.groupedRouting ? 20 : 18;
+            context.lineTo(sx + gutter, sy); context.lineTo(sx + gutter, lane); context.lineTo(tx - gutter, lane); context.lineTo(tx - gutter, ty); context.lineTo(tx, ty);
         }
         context.stroke();
         context.globalAlpha = 1;
@@ -90,11 +91,16 @@ async function downloadMapPng(map, filename, kindLabels = {}) {
         context.fill();
     }
     for (const node of nodes) {
-        context.fillStyle = '#153b30';
+        const colors = {skill:['#124334','#88d8b3'],mcp:['#152f4a','#84bbed'],
+            code:['#322d46','#b5a0df'],retrieval:['#173a45','#87c7d7'],
+            output:['#403821','#dfc681'],unresolved_reference:['#3b3324','#edc47c']};
+        const [fill,border] = colors[node.kind] || ['#153b30','#6aa791'];
+        const boundary = options.boundaryIds?.includes(node.id);
+        context.fillStyle = fill;
         context.fillRect(node.x, node.y, 220, 100);
-        context.strokeStyle = node.kind === 'unresolved_reference' ? '#edc47c' : '#6aa791';
+        context.strokeStyle = boundary ? '#edc47c' : border;
         context.lineWidth = 2;
-        context.setLineDash(node.kind === 'unresolved_reference' ? [6, 4] : []);
+        context.setLineDash(boundary || node.kind === 'unresolved_reference' ? [6, 4] : []);
         context.strokeRect(node.x, node.y, 220, 100);
         context.setLineDash([]);
         context.fillStyle = '#a7e6d4';
@@ -106,16 +112,16 @@ async function downloadMapPng(map, filename, kindLabels = {}) {
         context.fillStyle = '#bed8cd';
         context.font = '11px system-ui, sans-serif';
         // Only declared values are drawn; a repeated "unknown · unknown" line adds no information.
-        const footnote = [node.trust && node.trust !== 'unknown' ? `Trust: ${node.trust}` : '', node.sensitivity && node.sensitivity !== 'unknown' ? `Data: ${node.sensitivity}` : ''].filter(Boolean).join(' · ');
+        const footnote = options.nodeDetails?.[node.id] || [node.trust && node.trust !== 'unknown' ? `Trust: ${node.trust}` : '', node.sensitivity && node.sensitivity !== 'unknown' ? `Data: ${node.sensitivity}` : ''].filter(Boolean).join(' · ');
         if (footnote) drawText(footnote, node.x + 12, node.y + 85, 196, 1, 14);
     }
     context.restore();
 
     context.fillStyle = '#d1e8de';
     context.font = '600 12px system-ui, sans-serif';
-    drawText('Modeled map · runtime and control enforcement unverified.', padding, height - 57, width - padding * 2, 1, 16);
+    drawText(options.scope || 'Modeled map · runtime and control enforcement unverified.', padding, height - 57, width - padding * 2, 1, 16);
     context.font = '11px system-ui, sans-serif';
-    drawText('Gold connections: declared untrusted content or writes. Labels shortened to fit; export JSON for complete map data.', padding, height - 36, width - padding * 2, 2, 15);
+    drawText(options.legend || 'Gold connections: declared untrusted content or writes. Labels shortened to fit; export JSON for complete map data.', padding, height - 36, width - padding * 2, 2, 15);
 
     // PNG is required by the canvas API. A null callback indicates encoding
     // failure; no external images are drawn, so cross-origin canvas taint is avoided.
@@ -130,6 +136,7 @@ async function downloadMapPng(map, filename, kindLabels = {}) {
         canvas.width = 1;
         canvas.height = 1;
     }
+    if (options.returnBlob) return blob;
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

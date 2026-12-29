@@ -18,7 +18,7 @@ const browserCache = path.join(working, 'cache', 'browser');
 const assetCandidates = [path.join(browserCache, 'scan-resource-regression'), path.join(working, 'relocated', '2026-11-02', 'tmp', 'scan-resource-regression')];
 const assets = assetCandidates.find(folder => ['react.js','react-dom.js','babel.js'].every(name => fs.existsSync(path.join(folder, name)))) || assetCandidates[0];
 const {chromium} = require(path.join(browserCache, 'node_modules', 'playwright'));
-const script = ['webapp/static/pages/Home.jsx', 'webapp/static/pages/ArchitectureCanvas.jsx', 'webapp/static/pages/MapPng.js', 'webapp/static/app.js'].map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
+const script = ['webapp/static/pages/Home.jsx', 'webapp/static/pages/ArchitectureCanvas.jsx', 'webapp/static/pages/MapPng.js', 'webapp/static/components/PackageEditor.jsx', 'webapp/static/app.js'].map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
 const citation = (source, line = null) => ({path:source,line,line_accuracy:line ? 'exact' : 'file_only'});
 const hostile = '<img src=x onerror="window.uploadExecuted=true">';
 const diagram = {
@@ -65,7 +65,8 @@ const server=http.createServer((req,res)=>{
     const browser=await chromium.launch({downloadsPath:path.join(output,'downloads'),tracesDir:path.join(output,'traces'),channel:process.env.INJECTICIDE_TEST_BROWSER||'msedge',headless:true});
     try{
         const page=await browser.newPage({viewport:{width:1600,height:1100},acceptDownloads:true});
-        const errors=[];page.on('pageerror',error=>errors.push(error.message));
+        const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error('Browser error:',error.message);});
+        page.on('console',message=>{if(message.type()==='error' && !message.text().startsWith('Failed to load resource:')) {errors.push(message.text());console.error('Browser console:',message.text());}});
         await page.route('**/api/**',async route=>{
             const url=route.request().url();
             const value=url.endsWith('/skills/scan')?report:url.endsWith('/app/version')?{display_version:'0.9.0 fixture'}:url.endsWith('/research/news')?{items:[],available:false,collection:{}}:{categories:[],endpoints:[],payload_presets:[]};
@@ -79,6 +80,10 @@ const server=http.createServer((req,res)=>{
         await page.getByRole('button',{name:'Testing & scanning',exact:true}).click();
         await page.getByLabel('Skill file',{exact:true}).setInputFiles({name:'synthetic-process.skill',mimeType:'text/markdown',buffer:Buffer.from('SYNTHETIC_NOT_EXECUTED')});
         await page.getByRole('button',{name:'Scan Skill File/Bundle',exact:true}).click();
+        await page.getByRole('tab',{name:'Structure & process',exact:true}).waitFor({timeout:10000}).catch(async error=>{
+            console.error((await page.locator('body').innerText()).slice(-12000));
+            await page.screenshot({path:path.join(output,'scan-failure.png')});throw error;
+        });
         await page.getByRole('tab',{name:'Structure & process',exact:true}).click();
         const process=page.locator('[data-process-diagram]');await process.waitFor();
         assert.equal(await process.locator('.process-node').count(),6);
@@ -140,7 +145,7 @@ const server=http.createServer((req,res)=>{
         await page.getByRole('button',{name:'Clear selection',exact:true}).click();
         assert.equal(await page.locator('.map-edge').evaluateAll(edges=>edges.filter(edge=>getComputedStyle(edge).display!=='none').length),5);
         const mapDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Export map',exact:true}).click();
-        const mapFile=await mapDownload;assert.equal(mapFile.suggestedFilename(),'skill-process-synthetic-process.skill-map.json');
+        const mapFile=await mapDownload;assert.match(mapFile.suggestedFilename(),/^skill-process-synthetic-[a-f0-9]{8}-injecticide-.+-map\.json$/);
         const map=JSON.parse(fs.readFileSync(await mapFile.path(),'utf8'));assert.equal(map.nodes.length,6);assert.equal(map.name,'Skill process: synthetic-process.skill');
         assert.equal(await page.evaluate(()=>window.uploadExecuted),undefined);
         const replacement={...map,name:'Replacement with reused identity',nodes:[{...map.nodes[0],label:'Replacement node'}],edges:[]};
@@ -153,6 +158,67 @@ const server=http.createServer((req,res)=>{
         await page.getByRole('button',{name:'Architecture analysis',exact:true}).click();
         assert.equal(await page.getByLabel('System name',{exact:true}).inputValue(),'Original separate architecture draft');
         assert.equal(await page.locator('.map-node').count(),8,'original unsaved in-memory draft restored');
+        // Fresh scans use the complete component graph, independently of the
+        // legacy six-node fixture and its intentionally omitted components.
+        const resources=Array.from({length:130},(_,i)=>({id:'r'+i,kind:'artifact',
+            label:`skills/alpha/references/note-${String(i).padStart(3,'0')}.md`,
+            path:`skills/alpha/references/note-${String(i).padStart(3,'0')}.md`,sources:[],finding_ids:[]}));
+        diagram.component_graph={schema_version:1,runtime_verified:false,scope:'Static analyzed components only.',limits:[],nodes:[
+            {id:'alpha',kind:'skill',label:'skills/alpha/SKILL.md',path:'skills/alpha/SKILL.md',sources:[],finding_ids:[]},
+            {id:'beta',kind:'skill',label:'skills/beta/SKILL.md',path:'skills/beta/SKILL.md',sources:[],finding_ids:[]},
+            {id:'mcp',kind:'mcp',label:'Example MCP',path:null,sources:['skills/alpha/SKILL.md'],finding_ids:[]},
+            {id:'hostile',kind:'unresolved_reference',label:hostile,path:null,sources:['skills/alpha/SKILL.md'],finding_ids:[]},...resources],edges:[
+            {id:'ab',source:'alpha',target:'beta',untrusted:false,write:false,evidence:[{label:'references document',status:'resolved',citation:citation('skills/alpha/SKILL.md',7)}]},
+            {id:'am',source:'alpha',target:'mcp',untrusted:false,write:false,evidence:[]},
+            {id:'ah',source:'alpha',target:'hostile',untrusted:false,write:false,evidence:[]},
+            ...resources.map((n,i)=>({id:'ar'+i,source:'alpha',target:n.id,untrusted:false,write:false,evidence:[]}))]};
+        await page.getByRole('button',{name:'Testing & scanning',exact:true}).click();
+        await page.getByLabel('Skill file',{exact:true}).setInputFiles({name:'groups.skill',mimeType:'text/markdown',buffer:Buffer.from('SYNTHETIC_NOT_EXECUTED')});
+        await page.getByRole('button',{name:'Scan Skill File/Bundle',exact:true}).click();
+        await page.getByRole('tab',{name:'Structure & process',exact:true}).click();
+        const explorer=page.locator('[data-group-explorer]');await explorer.waitFor();
+        assert.equal(await explorer.locator('.group-node').count(),4,'overview names each skill beside MCP and unresolved groups');
+        await explorer.screenshot({path:path.join(output,'groups-overview.png')});
+        await explorer.locator('.group-node').filter({hasText:'alpha'}).click();
+        assert.match(await explorer.getByLabel('Diagram breadcrumbs').innerText(),/System overview.*Skills.*alpha/s);
+        assert.ok(await explorer.locator('.group-node.boundary').count()>0,'outside dependencies are explicit');
+        await explorer.screenshot({path:path.join(output,'groups-alpha.png')});
+        await explorer.locator('.group-node:not(.boundary)').filter({hasText:'references'}).click();
+        assert.match(await explorer.innerText(),/Page 1 of 8/);
+        assert.equal(await explorer.locator('.group-node:not(.boundary)').count(),18);
+        for(let i=0;i<7;i++) await explorer.getByRole('button',{name:'Next diagram page',exact:true}).click();
+        assert.equal(await explorer.locator('.group-node:not(.boundary)').count(),4,'last page retains nodes beyond legacy 100');
+        const jsonEvent=page.waitForEvent('download');await explorer.getByRole('button',{name:'Export group JSON',exact:true}).click();
+        const jsonFile=await jsonEvent,json=JSON.parse(fs.readFileSync(await jsonFile.path(),'utf8'));
+        assert.equal(json.source_nodes.length,130);assert.equal(json.page,8);assert.equal(json.pages,8);
+        assert.equal(json.entries.find(entry=>entry.boundary).count,1,'boundary count excludes components already inside the selected group');
+        const sourceIds=new Set([...json.source_nodes,...json.boundary_source_nodes].map(node=>node.id));
+        assert.ok(json.source_edges.every(edge=>sourceIds.has(edge.source)&&sourceIds.has(edge.target)),'standalone JSON resolves every source relationship endpoint');
+        assert.equal(json.runtime_verified,false);assert.equal(json.artifact_sha256,'a'.repeat(64));
+        assert.ok(json.map.nodes.some(n=>n.label==='note-129.md'));
+        const pngEvent=page.waitForEvent('download');await explorer.getByRole('button',{name:'Export group PNG',exact:true}).click();
+        const pngFile=await pngEvent,pngBytes=fs.readFileSync(await pngFile.path());
+        assert.equal(pngBytes.subarray(1,4).toString(),'PNG');
+        assert.equal(jsonFile.suggestedFilename().replace(/\.json$/,'.png'),pngFile.suggestedFilename());
+        assert.match(jsonFile.suggestedFilename(),/-group-\d+-p08/);
+        assert.ok(jsonFile.suggestedFilename().length<=80);
+        await pngFile.saveAs(path.join(output,'groups-last-page.png'));
+        await explorer.getByRole('button',{name:'Previous diagram page',exact:true}).click();
+        const previousEvent=page.waitForEvent('download');await explorer.getByRole('button',{name:'Export group JSON',exact:true}).click();
+        const previousFile=await previousEvent;assert.notEqual(previousFile.suggestedFilename(),jsonFile.suggestedFilename(),'page filenames remain distinct after length bounding');
+        await explorer.getByRole('button',{name:'System overview',exact:true}).click();
+        const zipEvent=page.waitForEvent('download',{timeout:90000});await explorer.getByRole('button',{name:'Export all groups (PNG + JSON)',exact:true}).click();
+        const zipFile=await zipEvent;await zipFile.saveAs(path.join(output,'all-groups.zip'));
+        // Validate the ZIP with Python's independent standard-library reader,
+        // including CRCs, pair membership and complete leaf-node reachability.
+        require('node:child_process').execFileSync('python',['-c',
+            'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; m=json.loads(z.read("manifest.json")); assert m["runtime_verified"] is False; views=[json.loads(z.read(v["json"])) for v in m["views"]]; assert all(v["png"] in z.namelist() for v in m["views"]); assert all(z.read(v["png"])[1:4]==b"PNG" for v in m["views"]); leaves={e["id"] for v in views for e in v["entries"] if not e["group"]}; assert set("r"+str(i) for i in range(130)) <= leaves; print("ZIP CRC, PNG/JSON pairs and all 130 resource leaves verified")',
+            path.join(output,'all-groups.zip')],{stdio:'inherit'});
+        for(const width of [390,1600]) {await page.setViewportSize({width,height:1100});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`group view reflows at ${width}`);}
+        await explorer.locator('.group-node').filter({hasText:'Unresolved references'}).click();
+        await explorer.locator('.group-node').filter({hasText:hostile}).click();
+        assert.equal(await explorer.locator('img,script,iframe').count(),0);
+        assert.equal(await page.evaluate(()=>window.uploadExecuted),undefined);
         assert.deepEqual(errors,[]);
         console.log('PASS: source-linked graph, literal hostile labels, knowledge legend, keyboard, exports, reflow, separate playground map, report return and existing-draft preservation.');
     } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

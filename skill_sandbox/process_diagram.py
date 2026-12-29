@@ -408,8 +408,13 @@ def build_process_diagram(report):
     result["mermaid"] = "\n".join(mermaid)
     # Interoperability uses only the existing strict playground schema. Separate
     # citations above remain authoritative; controls carry the static-view caveat.
+    result["component_graph"] = {}
     result["architecture_map"], result["map_omitted"] = _playground_map(
-        graph, documented, files, entries, lookup, edges)
+        graph, documented, files, entries, lookup, edges, result["component_graph"], report.get("connector_inventory"))
+    result["component_graph"]["limits"] = [item for item in limits
+                                            if item.get("kind") not in {"diagram_node_count", "diagram_edge_count"}]
+    if isinstance(report.get("files"), list) and len(report["files"]) > MAX_INPUT_ITEMS:
+        result["component_graph"]["limits"].append({"kind": "component_file_count"})
     result["overview"] = build_overview(report)
     return result
 
@@ -431,7 +436,7 @@ def _plain_label(value, limit=160):
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
-def _playground_map(graph, documented, files, entries, lookup, evidence_edges):
+def _playground_map(graph, documented, files, entries, lookup, evidence_edges, component_graph=None, connector_inventory=None):
     """A readable, bounded component map for the playground.
 
     Components are package files, recognized capabilities, named origins,
@@ -529,6 +534,22 @@ def _playground_map(graph, documented, files, entries, lookup, evidence_edges):
                 relate(key, file_key(path), untrusted=True)
             else:
                 relate(file_key(path), key, write=direction == "write")
+    # Typed connector declarations supplement prose/tool-name extraction. They
+    # establish a configured server, never a live connection or a write grant.
+    connector_pairs = []
+    for server in _items((connector_inventory or {}).get("servers")):
+        if not isinstance(server, dict) or not _path(server.get("path")):
+            continue
+        path = _path(server["path"])
+        key = component(("configured_mcp", path, _text(server.get("json_pointer")),
+                         _text(server.get("server_name"))), "system", None,
+                        (_text(server.get("server_name")) or "Unnamed server") + " (declared MCP server)",
+                        map_kind="mcp", evidence="MCP configuration declaration; connection and permissions unverified")
+        components[key]["sources"].append(path)
+        pair = (file_key(path), key)
+        relate(*pair)
+        connector_pairs.append((pair, server))
+
     for mention in _items(declared.get("approval_mentions")):
         if isinstance(mention, dict) and _path(mention.get("path")) in files:
             path = _path(mention["path"])
@@ -625,6 +646,56 @@ def _playground_map(graph, documented, files, entries, lookup, evidence_edges):
         if item["kind"] == "system":
             return item["map_kind"]
         return MAP_KIND[item["kind"]]
+
+    # The explorer receives the complete analyzed component set before the legacy
+    # playground's 100-node/200-edge selection. Input analysis limits still apply.
+    # Keep source paths and static classifications, never uploaded source bodies.
+    if component_graph is not None:
+        full_ids = {key: "c" + str(index) for index, key in enumerate(components)}
+        source_relations = {}
+        for pair, server in connector_pairs:
+            source_relations.setdefault(pair, []).append({
+                "label": "declares MCP server", "status": "configured_not_contacted",
+                "citation": _citation(server["path"], server)})
+        for record in _items(graph.get("edges")):
+            if not isinstance(record, dict):
+                continue
+            source = ("file", _path(record.get("source")))
+            known = edge_target(record)
+            target = (("file", known) if known else
+                      ("unresolved", _path(record.get("target")), _text(record.get("status"), 100) or "unknown"))
+            source_relations.setdefault((source, target), []).append({
+                "label": RELATIONS.get(record.get("kind"), "declares reference"),
+                "status": record.get("status") or "unknown",
+                "citation": _citation(_path(record.get("source")), record)})
+
+        def relationship_evidence(source, target):
+            recorded = source_relations.get((source, target))
+            if recorded:
+                return recorded[:5]
+            paths = []
+            for key in (source, target):
+                item = components[key]
+                paths.extend([item["path"]] if item["path"] else item["sources"])
+            return [{"label": "static component relationship", "status": "source_only",
+                     "citation": _citation(path)} for path in dict.fromkeys(paths)][:5]
+
+        component_graph.update({
+            "schema_version": 1, "runtime_verified": False, "scope": SCOPE,
+            "nodes": [{"id": full_ids[key], "kind": map_kind(item),
+                       "label": _plain_label(item["label"]), "path": item["path"],
+                       "entrypoint": item["path"] in entries,
+                       "sources": list(dict.fromkeys(item["sources"])),
+                       "status": item["status"], "evidence": item["evidence"],
+                       "finding_ids": list(dict.fromkeys(
+                           f["id"] for f in _items(files.get(item["path"], {}).get("findings"))
+                           if isinstance(f, dict) and isinstance(f.get("id"), str)))}
+                      for key, item in components.items()],
+            "edges": [{"id": "cr" + str(index), "source": full_ids[source],
+                       "target": full_ids[target], "untrusted": flags["untrusted"], "write": flags["write"],
+                       "evidence": relationship_evidence(source, target)}
+                      for index, ((source, target), flags) in enumerate(relations.items())],
+        })
 
     shown.sort(key=lambda item: (group(item), not (item["path"] in entries), relative(item["label"])))
     evidence_ids = {key: value["id"] for key, value in lookup.items()}

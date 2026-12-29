@@ -220,6 +220,7 @@ def _get_asset_version() -> str:
         STATIC_DIR / "app.js",
         STATIC_DIR / "pages" / "Home.jsx",
         STATIC_DIR / "pages" / "ArchitectureCanvas.jsx",
+        STATIC_DIR / "pages" / "MapPng.js",
     ]
     mtimes = [int(path.stat().st_mtime) for path in asset_paths if path.exists()]
     if not mtimes:
@@ -600,6 +601,7 @@ async def root():
         html = static_file.read_text(encoding="utf-8")
         html = html.replace("/static/pages/Home.jsx", f"/static/pages/Home.jsx?v={asset_version}")
         html = html.replace("/static/pages/ArchitectureCanvas.jsx", f"/static/pages/ArchitectureCanvas.jsx?v={asset_version}")
+        html = html.replace("/static/pages/MapPng.js", f"/static/pages/MapPng.js?v={asset_version}")
         html = html.replace("/static/app.js", f"/static/app.js?v={asset_version}")
         html = html.replace("/static/components/PackageEditor.jsx", f"/static/components/PackageEditor.jsx?v={asset_version}")
         html = html.replace("/static/home.css", f"/static/home.css?v={asset_version}")

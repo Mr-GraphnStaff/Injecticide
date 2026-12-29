@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0 - 2026-12-29
+
+See [release scope](docs/releases/0.21.0.md).
+
+- Default new scan diagrams to an overview of skills, MCP servers, tools and
+  supporting systems. Drill into skill and directory groups with breadcrumbs,
+  bounded pages, labeled outside connections, file findings and source evidence.
+- Build the hierarchy from the full analyzed component graph before the legacy
+  playground's 100-component selection. Preserve static classification, source
+  citations and analysis limits; runtime and approval enforcement stay unverified.
+- Export each displayed group page as matching PNG and JSON, or download all
+  group pages in one ZIP containing PNG/JSON pairs and an index manifest.
+- Document canonical checkout path verification before treating mapped-drive
+  ownership spelling differences as blockers.
+
 ## 0.20.5 - 2026-12-29
 
 See [release scope and acceptance](docs/releases/0.20.5.md).

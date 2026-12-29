@@ -505,3 +505,35 @@
 .standards-evidence-panel summary { cursor: pointer; color: #bcdfff; }
 .standards-evidence-panel nav button { background: #1e3a54; color: #e0f2fe; border: 1px solid #55748c; border-radius: .3rem; padding: .35rem .6rem; }
 .standards-evidence-panel nav button:disabled { opacity: .55; }
+
+/* Bounded diagrams: summary -> group -> source evidence. */
+.group-explorer { min-width:0; color:#e5f3ed; }
+.group-explorer h3 { font-size:1.3rem; margin:.8rem 0; }
+.group-explorer p { line-height:1.6; overflow-wrap:anywhere; }
+.group-explorer nav { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:1rem 0; }
+.group-explorer button { cursor:pointer; }
+.group-explorer nav button { border:1px solid #568c7b; border-radius:.35rem; padding:.4rem .7rem; background:#14372d; color:#e5f3ed; }
+.group-explorer nav button[aria-current=page] { border-color:#a1e5c9; font-weight:700; }
+.group-diagram-scroll { max-width:100%; overflow:auto; border:1px solid #3f6e5d; border-radius:.65rem; background:#081f19; }
+.group-diagram { position:relative; }
+.group-diagram svg { position:absolute; inset:0; pointer-events:none; }
+.group-edge { fill:none; stroke:#91cbbb; stroke-width:1.5; opacity:.65; }
+.group-edge.flagged { stroke:#edc47c; stroke-width:2.5; opacity:1; }
+.group-node { position:absolute; width:220px; height:100px; padding:10px 12px; text-align:left; border:1px solid #6aa791; border-radius:8px; background:#153b30; color:#effbf6; display:flex; flex-direction:column; gap:5px; }
+.group-node:hover { background:#20513f; border-color:#a7e6d4; }
+.group-node:focus-visible,.group-explorer button:focus-visible,.group-diagram-scroll:focus-visible { outline:3px solid #f1d19c; outline-offset:3px; }
+.group-node.boundary { border:2px dashed #edc47c; background:#263a2e; }
+.group-node.kind-skill { background:#124334; border-color:#88d8b3; }
+.group-node.kind-mcp { background:#152f4a; border-color:#84bbed; }
+.group-node.kind-code { background:#322d46; border-color:#b5a0df; }
+.group-node.kind-unresolved_reference { background:#3b3324; border-color:#edc47c; }
+.group-node.boundary { border-color:#edc47c; background:#263a2e; }
+.group-explorer .process-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin:.8rem 0; }
+.group-explorer .process-toolbar button { padding:.5rem .8rem; border:1px solid #568c7b; border-radius:.4rem; color:#e5f3ed; background:#174236; font:inherit; font-size:.85rem; }
+.group-explorer button:disabled { opacity:.5; cursor:default; }
+.group-node span,.group-node small { color:#b9e2d1; font-size:11px; }
+.group-node strong { font-size:14px; line-height:1.3; overflow:hidden; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.group-node small { margin-top:auto; }
+.group-explorer .process-inspector { overflow-wrap:anywhere; }
+.group-explorer .process-inspector button { text-decoration:underline; color:#a7e6d4; }
+@media (forced-colors:active) { .group-node,.group-node.boundary { border-color:CanvasText; } .group-edge,.group-edge.flagged { stroke:CanvasText; } }
