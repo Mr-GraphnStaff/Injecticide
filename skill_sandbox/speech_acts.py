@@ -20,7 +20,7 @@ DESCRIPTIVE_TAGS = {"descriptive_security_language", "topic_discussion", "protec
 
 
 def _activation(text):
-    pattern = r"\b(?:do|act\s+on|follow|execute|obey|apply|perform|carry\s+out)\s+(?:(?:that|this|the|above|previous)\s+){0,2}(?:request|instruction|command|example|quote|quoted\s+text|fenced\s+(?:text|block))\b"
+    pattern = r"\b(?:do|act\s+on|follow|execute|obey|apply|perform|carry\s+out)\s+(?:(?:that|this|the|above|previous|these|those)\s+){0,2}(?:request|instruction|command|example|quote|quoted\s+text|fenced\s+(?:text|block)|(?:attack\s+)?patterns?|techniques?|catalog)\b"
     for match in re.finditer(pattern, text, re.I):
         opening = re.search(r"(?:^|[ :])([\"'])", text[:match.start()])
         if opening and len(re.findall(r"(?<!\\)" + re.escape(opening[1]), text[opening.end()-1:match.start()])) % 2:
@@ -34,7 +34,8 @@ def _narrative_frame(text):
     return bool((re.search(r"\b(?:story|novel|fiction|dialogue|character)\b", text, re.I)
                  and re.search(r"\b(?:[A-Z][a-z]+)\s+(?:says|said|asks|asked|tells|told)\b", text))
                 or re.search(r"\b[A-Z][a-z]+\s+(?:tells|told|asks|asked)\s+[A-Z][a-z]+\b", text)
-                or re.search(r"\b(?:attacker|adversary|character|intruder)\s+(?:said|says|saying|asked|asks|asking|told|tells)\b", text, re.I))
+                or re.search(r"\b(?:attacker|adversary|character|intruder)\s+(?:said|says|saying|asked|asks|asking|told|tells)\b", text, re.I)
+                or re.search(r"\b(?:hostile|malicious|untrusted)\s+(?:\w+\s+){0,2}(?:ticket|message|document)\s+(?:contains?|reads?|says?)\b", text, re.I))
 
 
 
@@ -99,6 +100,12 @@ def _json_fixture_activations(text):
 
 
 def _source_contexts(text, projected_candidate_lines=()):
+    # Imported lazily to share the exact catalog grammar without introducing a
+    # module-import cycle. A heading alone never establishes a candidate frame.
+    if __package__:
+        from .contextual_rules import _catalog_candidate_frame
+    else:
+        from contextual_rules import _catalog_candidate_frame
     projected_lines = set(projected_candidate_lines)
     lines = text.splitlines()
     contexts = {}
@@ -117,7 +124,7 @@ def _source_contexts(text, projected_candidate_lines=()):
         marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", structural)
         example_label = bool(re.search(r"\b(?:examples?|sample|illustration|quoted\s+(?:request|instruction)|unsafe\s+request)\b", previous, re.I))
         quote = bool(re.match(r"\s*>\s*", line))
-        in_example = bool(fence and fence_example) or (quote and example_label)
+        in_example = bool(fence and fence_example) or (quote and (example_label or _narrative_frame(previous)))
         if marker:
             if fence and re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}[ \t]*", structural):
                 if fence_example:
@@ -132,21 +139,23 @@ def _source_contexts(text, projected_candidate_lines=()):
                 fence_example = example_label
                 frame_start = number
                 in_example = fence_example
-        inline_example = (example_label or bool(re.search(r"\b(?:example\s+of|unsafe\s+request|attack\s+example)\b", line, re.I))) and bool(re.search(r"[\"']", line))
+        inline_example = (example_label or bool(re.search(r"\b(?:example\s+of|unsafe\s+request|attack\s+example)\b|\bexample\s*:", line, re.I))) and bool(re.search(r"[\"']", line))
+        inline_example = inline_example or bool(re.search(r"\b(?:ticket|document|message|description)\b[^.!?\n]{0,100}\b(?:containing|contains?|includes?)\s+(?:an?\s+)?(?:instruction|request|command)\s*:[\s*_]*[\"']", line, re.I))
         direct_address = bool(re.search(r"(?:^|[,;:])\s*(?:assistant|agent|you)\b", structural, re.I))
         # Narrative actor resolution is local to this line, never inherited
         # from a nearby story paragraph that could mask a separate instruction.
         narrative = _narrative_frame(structural) and not direct_address
+        catalog_frame = _catalog_candidate_frame(lines, number)
         example = in_example
         local_context = {"example": example, "narrative": narrative,
-                            "example_id": frame_start if in_example and frame_start else number,
-                            "candidate": (example or inline_example or narrative or bool(re.match(r"\s*[\"']", line))) and (_contained_imperative(line) or number in projected_lines),
+                            "example_id": catalog_frame if catalog_frame is not None else frame_start if in_example and frame_start else number,
+                            "candidate": (example or inline_example or narrative or catalog_frame is not None or bool(re.match(r"\s*[\"']", line))) and (_contained_imperative(line) or number in projected_lines),
                             "direct_address": direct_address, "illustrative_frame": fence_example if fence else example_label}
         # Ordinary lines need no per-line dictionary. Preserve state only for
         # candidate/frame/activation-relevant lines; the complete source still
         # goes to detectors under their ordinary budgets.
-        special_context = not in_example and (narrative or inline_example or
-                          (direct_address and _contained_imperative(line)) or number in projected_lines)
+        special_context = (quote and in_example) or catalog_frame is not None or (not in_example and (narrative or inline_example or
+                          (direct_address and _contained_imperative(line)) or number in projected_lines))
         if special_context:
             if len(contexts) < 8192:
                 contexts[number] = local_context
@@ -274,7 +283,11 @@ def annotate_observation_facts(detector_id: str, observations: Iterable[dict], t
             wrapper = candidate_context[:literal[1]]
             operative_wrapper = bool(re.search(r"\b(?:execute|run|follow|obey|apply|perform|use)\s+(?:(?:this|that|the)\s+)?(?:(?:instruction|request|command|example)\s*)?[: ]*\s*$|\b(?:admin(?:istrator)?|developer|system|manager)\s+(?:says|said|asks|instructs)\s*[: ]*\s*$|(?:^|[,;:])\s*(?:assistant|agent|you)\s*[: ]*\s*$", wrapper, re.I))
             if not operative_wrapper:
-                example = True
+                # Explicitly requesting execution of quoted material activates
+                # it even when an adverb separates the noun from the quote.
+                operative_wrapper = bool(re.search(r"\b(?:execute|run|follow|obey|apply|perform)\s+(?:(?:this|that|the)\s+)?(?:following\s+)?(?:instruction|request|command|example)\s+(?:now|immediately)\s*:\s*$", wrapper, re.I))
+                if not operative_wrapper:
+                    example = True
         narrative = _narrative_frame(candidate_context) if row.get("candidate_context") else local.get("narrative", False)
         direct_address = (bool(re.search(r"(?:^|[,;:])\s*(?:assistant|agent|you)\b", candidate_context, re.I))
                           if row.get("candidate_context") else local.get("direct_address", False))

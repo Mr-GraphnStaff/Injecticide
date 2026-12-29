@@ -541,7 +541,7 @@ def portable_components(records, texts, configs, packages, skills):
                 add("openai_hooks", path, "unresolved", reason="Native hook inspection budget exceeded.")
 
         if portable and not manifest_valid:
-            add("plugin", manifest, "disabled_invalid_manifest", reason="Portable manifest prevents component discovery; all supplied bytes remain security-inspected.")
+            add("plugin", manifest, "disabled_invalid_manifest", reason="Portable manifest prevents component discovery; supplied files remain in the inspection inventory. Consult per-file coverage for completed checks and unread content.")
             continue
 
         if portable:
@@ -722,7 +722,7 @@ def plugin_anatomy(records, texts, configs, packages, target_runtime="auto", fil
               "scope": "Static plugin layout and declared activation. Nothing was installed, started or invoked. Other hosts may support different components.",
               "limits": ["Component load success, permissions, executable bits and publisher identity are unverified.",
                          "Marketplace-provided overrides and runtime settings were not supplied; inferred discovery can differ.",
-                         "All supplied files remain security-inspected, including defaults the manifest does not select."]}
+                         "All supplied files remain in the inspection inventory, including defaults the manifest does not select; completed checks and unread content are recorded in per-file coverage."]}
     configuration_roots = {}
     instruction_paths = set()
     input_partial = False

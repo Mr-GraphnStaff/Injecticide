@@ -23,7 +23,7 @@ if __package__:
     from .evidence_redaction import redact_result
     from .disposition import normalize_observations
     from .artifact_text import extract_scannable_text, extract_sqlite_projection, looks_like_sqlite, is_probably_text, OfficeBudget, OfficeProjectionError, extract_office_projection
-    from .database_analysis import Budget as DatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
+    from .database_analysis import Budget as DatabaseBudget, PackageDatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
     from .behavior_analysis import analyze_behavior
     from .contextual_rules import CONTEXTUAL_RULE_IDS, detect_contextual_findings
     from .finding_enrichment import build_finding, classify_artifact_role, detect_special_findings
@@ -46,7 +46,7 @@ else:
     from evidence_redaction import redact_result
     from disposition import normalize_observations
     from artifact_text import extract_scannable_text, extract_sqlite_projection, looks_like_sqlite, is_probably_text, OfficeBudget, OfficeProjectionError, extract_office_projection
-    from database_analysis import Budget as DatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
+    from database_analysis import Budget as DatabaseBudget, PackageDatabaseBudget, PACKAGE_TIME_BUDGET_SECONDS, is_database_path, scan_database_entry
     from behavior_analysis import analyze_behavior
     from contextual_rules import CONTEXTUAL_RULE_IDS, detect_contextual_findings
     from finding_enrichment import build_finding, classify_artifact_role, detect_special_findings
@@ -408,7 +408,7 @@ def _safe_extract_tar(upload_bytes: bytes, root: Path, warnings: List[str], excl
 
 def _scan_extracted_files(files: Iterable[Tuple[str, Path]], excluded=None) -> Tuple[List[Dict[str, object]], List[Dict[str, str]]]:
     results = []
-    database_budget = DatabaseBudget(seconds=PACKAGE_TIME_BUDGET_SECONDS)
+    database_jobs = []
     office_budget = OfficeBudget()
     text_pairs: List[Tuple[str, str | None, str]] = []
     sorted_files = sorted(files, key=_priority_key)
@@ -422,6 +422,15 @@ def _scan_extracted_files(files: Iterable[Tuple[str, Path]], excluded=None) -> T
         files_used=len(sorted_files) + len(excluded),
         bytes_used=sum(path.stat().st_size for _, path in sorted_files) + sum(item.get("size", 0) for item in excluded),
     )
+
+    def scan_member(path, data):
+        if looks_like_sqlite(data) or is_database_path(path):
+            # Preserve inventory/source order while reserving inspection until
+            # every database (including archive descendants) has been seen.
+            entry = {"artifact_role": classify_artifact_role(path)}
+            database_jobs.append((path, data, entry, len(text_pairs)))
+            return entry, None
+        return _scan_file_bytes(path, data, office_budget=office_budget)
 
     def container_entry(path, data, inspection, container_path=None):
         entry = {"path": path, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
@@ -440,7 +449,7 @@ def _scan_extracted_files(files: Iterable[Tuple[str, Path]], excluded=None) -> T
         }
         entry["analysis_coverage"]["extraction"]["reason"] = "Archive container bytes are not text; expanded descendants are analyzed as separate files."
         if is_probably_text(data):
-            fallback, readable = _scan_file_bytes(path, data, database_budget, office_budget=office_budget)
+            fallback, readable = _scan_file_bytes(path, data, office_budget=office_budget)
             entry["findings"] = fallback["findings"]
             entry["analysis_coverage"].update(fallback["analysis_coverage"])
             entry["_readable_text"] = readable
@@ -462,7 +471,7 @@ def _scan_extracted_files(files: Iterable[Tuple[str, Path]], excluded=None) -> T
                     containers[nested_path] = entry
                     text = entry.pop("_readable_text", None)
                 else:
-                    entry, text = _scan_file_bytes(nested_path, raw, database_budget, office_budget=office_budget)
+                    entry, text = scan_member(nested_path, raw)
                     entry["archive_container"] = descendant["container_path"]
                     entry["archive_depth"] = descendant["depth"]
                 results.append(entry)
@@ -477,9 +486,21 @@ def _scan_extracted_files(files: Iterable[Tuple[str, Path]], excluded=None) -> T
                     "SKILL.md", "plugin.json", "hooks.json", "mcp.json", ".mcp.json", "manifest.json"}
                 excluded.append(omitted)
             continue
-        entry, text = _scan_file_bytes(rel_path, data, database_budget, office_budget=office_budget)
+        entry, text = scan_member(rel_path, data)
         results.append(entry)
         text_pairs.append((rel_path, text, entry["artifact_role"]))
+    database_schedule = PackageDatabaseBudget(len(database_jobs))
+    for path, data, placeholder, source_index in sorted(database_jobs, key=lambda job: (len(job[1]), job[0])):
+        member_budget, started = database_schedule.start()
+        try:
+            entry, text = _scan_file_bytes(path, data, member_budget, office_budget=office_budget)
+        finally:
+            database_schedule.finish(member_budget, started)
+        # Archive provenance was attached when this inventory slot was created.
+        provenance = {key: placeholder[key] for key in ("archive_container", "archive_depth") if key in placeholder}
+        placeholder.clear()
+        placeholder.update(entry, **provenance)
+        text_pairs[source_index] = (path, text, entry["artifact_role"])
     return results, _build_text_sources(text_pairs)
 
 

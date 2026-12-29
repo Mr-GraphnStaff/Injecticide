@@ -32,6 +32,7 @@ SURFACES = ("mcp_app", "openai_extension", "remote_skill", "artifact", "webmcp")
 REQUIRED_EVIDENCE = ("host_permissions", "host_csp", "remote_skill_integrity", "remote_skill_approval",
                      "artifact_runtime", "publisher_identity", "mcp_authorization")
 MAX_DOCUMENTS = 500
+MAX_LITERAL_CHARS = 64 * 1024 * 1024
 MAX_NODES = 20000
 MAX_ROWS = 1000
 MAX_CAPTURE_RESOURCES = 200
@@ -383,13 +384,20 @@ def build_extension_security(result, text_sources):
             break
     # Literal API evidence is not proof code executes, nor that an HTML file was
     # created by any specific vendor. No LLM judgment or inferred permissions.
-    for source in (text_sources or [])[:MAX_DOCUMENTS]:
+    literal_chars = 0
+    literal_sources = 0
+    for source in text_sources or []:
         if not isinstance(source, dict) or not isinstance(source.get("text"), str):
             continue
         path = source.get("path")
         if not isinstance(path, str):
             continue
-        text = source["text"][:1024 * 1024]
+        text = source["text"]
+        if literal_chars + len(text) > MAX_LITERAL_CHARS:
+            limits.append("source_literal_budget")
+            break
+        literal_chars += len(text)
+        literal_sources += 1
         if _WEBMCP.search(text):
             surfaces.add("webmcp")
             add("webmcp_api_reference", path, "observed_literal", execution="unknown")
@@ -404,8 +412,6 @@ def build_extension_security(result, text_sources):
         limits.append("remote_skill_capture_incomplete")
     if any(row.get("content_scan_status") == "opaque_binary" for capture in captures for row in capture["resources"]):
         limits.append("remote_binary_not_inspected")
-    if len(text_sources or []) > MAX_DOCUMENTS:
-        limits.append("source_literal_budget")
     integrity = (bool(captures) and not capture_limits
                  and not {"json_document_budget", "json_input_unreadable", "json_node_budget"}.intersection(limits)
                  and all(capture["status"] == "consistent" for capture in captures))
@@ -416,7 +422,10 @@ def build_extension_security(result, text_sources):
             "surfaces": sorted(surfaces), "permission_names": sorted(permissions), "network_hosts": sorted(hosts),
             "observations": rows, "observations_omitted": dropped, "remote_skills": captures,
             "evidence_status": evidence, "sources": SOURCES,
-            "coverage": {"json_documents": len(documents), "nodes_examined": min(nodes, MAX_NODES), "limits": sorted(set(limits)),
+            "coverage": {"json_documents": len(documents), "literal_sources_examined": literal_sources,
+                         "literal_characters_examined": literal_chars,
+                         "literal_character_budget": MAX_LITERAL_CHARS,
+                         "nodes_examined": min(nodes, MAX_NODES), "limits": sorted(set(limits)),
                          "scope": "Bounded JSON declarations and literal document.modelContext references in supplied text."},
             "limits": ["Declared metadata does not prove host support, authorization, permission grants or enforcement.",
                        "No remote resources are fetched; live server state and future content remain unknown.",

@@ -203,12 +203,22 @@ def test_secret_in_database_is_detected_masked_and_never_echoed(result):
         assert probe not in serialized
 
 
-def test_fts_shadow_tables_are_skipped_and_recorded(result):
-    tables = _profile(result, HANDBOOK)["tables"]
-    skipped = [t["name"] for t in tables if t.get("skipped_reason") == "fts_shadow"]
-    assert skipped and all(name.startswith("handbook_fts_") for name in skipped)
+def test_fts_physical_storage_is_read_with_shadow_provenance_and_counted(result):
+    profile = _profile(result, HANDBOOK)
+    tables = profile["tables"]
+    shadows = [table for table in tables if table.get("shadow_of") == "handbook_fts"]
+    assert shadows and all(table["name"].startswith("handbook_fts_") for table in shadows)
+    assert any(table["rows_read"] > 0 for table in shadows)
+    for table in shadows:
+        assert table["skipped_reason"] is None
+        assert table["rows_read"] == table["row_count"]
     sections = _table({"tables": tables}, "sections")
     assert sections["rows_read"] == sections["row_count"] == 40
+    coverage = profile["coverage"]
+    assert coverage["rows_read"] == sum(table["rows_read"] for table in tables)
+    assert coverage["rows_total"] == sum(table["row_count"] for table in tables)
+    assert coverage["rows_read"] == coverage["rows_total"]
+    assert "not unique records" in profile["row_accounting"]
 
 
 def test_trigger_with_instruction_is_flagged(result):

@@ -732,7 +732,10 @@ class _Facts:
                 self.connector_text.append((path, label.casefold()))
         for permission in analysis.get("permissions") or []:
             if isinstance(permission, dict) and permission.get("allowed_tools"):
-                self.connector_text.append((permission.get("path"), str(permission["allowed_tools"])[:4000].casefold()))
+                # These are policy inputs, not display excerpts. The package and
+                # frontmatter parsers already bound them; clipping here silently
+                # loses connector matches late in an inspected declaration.
+                self.connector_text.append((permission.get("path"), str(permission["allowed_tools"]).casefold()))
 
         # Frontmatter is removed from the returned result (it can hold secrets),
         # so field presence and compatibility are read from the scanned text.
@@ -755,7 +758,7 @@ class _Facts:
                 fields.update(str(key) for key in metadata)
             for key in ("compatibility", "allowed-tools"):
                 if data.get(key):
-                    self.connector_text.append((path, str(data[key])[:4000].casefold()))
+                    self.connector_text.append((path, str(data[key]).casefold()))
         self.texts_supplied = text_sources is not None
 
     def condition_state(self, node):
@@ -951,7 +954,8 @@ def _evaluate_legacy_policy(raw_policy, result, text_sources=None):
         row = {"id": rule["id"], "title": rule["title"], "effect": rule["effect"], "enforcement": rule["enforcement"],
                "approver": rule["approver"], "triggered": triggered, "evidence": evidence[:MAX_EVIDENCE],
                "effective_effect": effective if triggered else None, "source": rule["source"],
-               "section": rule["section"], "requirement": rule["requirement"], "rationale": rule["rationale"]}
+               "section": rule["section"], "requirement": rule["requirement"], "rationale": rule["rationale"],
+               "condition": rule["when"]}
         row["evaluation_status"] = state
         if len(evidence) > MAX_EVIDENCE:
             row["evidence_omitted"] = len(evidence) - MAX_EVIDENCE

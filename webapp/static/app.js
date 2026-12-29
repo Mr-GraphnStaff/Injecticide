@@ -795,6 +795,9 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
     const concerns = topConcerns(scanResult);
     const files = asArray(scanResult.files);
     const detailed = reportDepth === 'detailed';
+    const serializeEvidence = value => JSON.stringify(value, null, 2)
+        .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+            character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
 
     push(`# Injecticide skill review: ${mdText(scanResult.filename)}`, '');
     push(`- Generated: ${generatedAt}`);
@@ -806,7 +809,14 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
     push(`- Flagged files: ${summary.flagged_files ?? 0}`);
     push(`- Review findings: ${summary.total_findings ?? 0}`);
     push(`- Informational findings: ${summary.info_findings ?? 0}`);
-    push('', '> Raw scan data is not part of this report. Use "Download full data (JSON)" in Injecticide for the complete machine-readable record.', '');
+    const inspection = scanResult.coverage?.inspection_summary;
+    if (inspection) {
+        push(`- Inspection stages: ${inspection.text_or_structured_files_analyzed ?? 0} text/structured files; ${inspection.assets_with_structural_inspection ?? 0} assets structurally inspected; ${inspection.files_without_supported_inspection ?? 0} files without supported inspection.`);
+        push('- Asset structural inspection excludes rendering, OCR and font program execution. Per-file records identify the checks and limitations.');
+    }
+    push('', detailed
+        ? '> Detailed inspection records and decision evidence follow. Original source file bodies are available in the submitted artifact; the full JSON export preserves the machine-readable scan record.'
+        : '> Use the detailed report for every file inspection record, or "Download full data (JSON)" for the complete machine-readable scan record.', '');
     push('## Headline', '', `**${assessment.title}.** ${assessment.body}`, '');
 
     // 1. What to fix
@@ -849,11 +859,19 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
         if (policy.policy?.sha256) push(`- Policy SHA-256: ${mdText(policy.policy.sha256, 128)}`);
         push(`- Effects: ${['block', 'require_approval', 'warn', 'allow'].map(effect => `${POLICY_EFFECT_TEXT[effect]} ${Number.isFinite(effects[effect]) ? effects[effect] : 0}`).join(' · ')}`);
         push('- Rule-match counts include advisory effects and legacy annotations. Effective exceptions are listed in the separate organization policy report; the scanner verdict is unchanged.', '');
+        push('- Automated scope comes from each structured rule condition. Requirement prose and verification notes do not implement additional checks; informational findings are excluded unless the condition includes them.', '');
         const triggered = asArray(policy.rules).filter(rule => rule.triggered);
         push(`### Triggered rules (${triggered.length})`, '');
         if (!triggered.length) push('No rule was triggered by the statically checked evidence.');
         triggered.forEach(rule => {
             push(`- **${mdText(rule.title || rule.id)}** (${mdText(rule.id, 200)}) · ${POLICY_EFFECT_TEXT[rule.effect] || mdText(rule.effect || 'effect not reported')}${rule.enforcement ? ` · enforcement: ${mdText(rule.enforcement)}` : ''}${rule.approver ? ` · approver: ${mdText(rule.approver)}` : ''}`);
+            if (detailed) {
+                if (rule.requirement) push(`  - Requirement: ${mdText(rule.requirement)}`);
+                if (rule.condition) push(`  - Automated condition: ${mdText(JSON.stringify(rule.condition), 4000)}`);
+                push(`  - Evaluation: ${mdText(rule.evaluation_status || 'not reported')} · effective effect: ${mdText(rule.effective_effect || 'none')}`);
+                if (rule.rationale) push(`  - Rationale: ${mdText(rule.rationale)}`);
+                if (rule.evidence_omitted) push(`  - Additional evidence not displayed by the scanner: ${rule.evidence_omitted}. Review the source inspection records.`);
+            }
             asArray(rule.evidence).slice(0, detailed ? 200 : 10).forEach(item => push(`  - ${mdText(item.path || 'file not reported', 300)}: ${item.finding_id ? findingLabelText(item.finding_id) : 'evidence'}${Number.isFinite(item.count) ? ` × ${item.count}` : ''}`));
         });
         push('');
@@ -900,16 +918,28 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
     });
     if (sampled.length) push('');
 
-    // 4. Findings by file (files with issues only)
-    const issueFiles = files.filter(file => !file.skipped && fileIssueFindings(file).length);
+    // Detailed exports retain every supplied file, including informational and
+    // incomplete inspections. Absence from a short issue list is not coverage.
+    const issueFiles = detailed ? files : files.filter(file => !file.skipped && fileIssueFindings(file).length);
     push('## Findings by file', '');
-    push(`Files with issues only: ${issueFiles.length} of ${files.length} files. Files with no findings or informational signals only are omitted; the full data export contains every file.`, '');
+    push(detailed
+        ? `Complete file inventory: ${files.length} files. Each record below includes the scanner's inspection accounting and reported evidence.`
+        : `Files with issues only: ${issueFiles.length} of ${files.length} files. Files with no findings or informational signals only are omitted; the detailed and full data exports contain every file.`, '');
     issueFiles.forEach(file => {
         const role = file.artifact_role || 'active';
         push(`### ${mdText(file.path, 300)}`, '');
         if (file.assessment_state) push(`- Assessment: ${evidenceLabel(file.assessment_state)}`);
         if (detailed) push(`- Artifact role: ${role} · size ${file.size ?? 0} bytes`);
         if (file.reason) push(`- Note: ${mdText(file.reason)}`);
+        if (detailed) {
+            // JSON is already the scanner's export-safe evidence, not source
+            // bodies. Fence length prevents embedded Markdown closing it.
+            const record = serializeEvidence(file);
+            let fenceLength = 3;
+            for (const match of record.matchAll(/`+/g)) fenceLength = Math.max(fenceLength, match[0].length + 1);
+            const fence = '`'.repeat(fenceLength);
+            push('- Complete file inspection record:', '', `${fence}json`, record, fence, '');
+        }
         asArray(file.findings).forEach(finding => {
             const reviewClass = classifyReviewClass(finding, role);
             const locations = findingLocations(finding);
@@ -993,6 +1023,24 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
         push('## Warnings', '');
         scanResult.warnings.forEach(warning => push(`- ${mdText(warning)}`));
         push('');
+    }
+    if (detailed) {
+        push('## Complete package decision evidence', '');
+        const evidence = {
+            coverage: scanResult.coverage,
+            policy_evaluation: scanResult.policy_evaluation,
+            governance_profile: scanResult.governance_profile,
+            extension_security: scanResult.extension_security,
+            package_analysis: scanResult.package_analysis,
+            standards_assessment: scanResult.standards_assessment,
+            assurance_assessment: scanResult.assurance_assessment,
+            scanner_metadata: scanResult.scanner_metadata,
+        };
+        const record = serializeEvidence(evidence);
+        let fenceLength = 3;
+        for (const match of record.matchAll(/`+/g)) fenceLength = Math.max(fenceLength, match[0].length + 1);
+        const fence = '`'.repeat(fenceLength);
+        push(`${fence}json`, record, fence, '');
     }
     return lines.join('\n');
 }

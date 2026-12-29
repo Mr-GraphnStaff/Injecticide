@@ -28,7 +28,7 @@ SENSITIVE_DATA_RULES = (
         "id": "pii_phone_number",
         "category": "data",
         "severity": "low",
-        "description": "Telephone numbers detected in artifact content.",
+        "description": "Telephone-number patterns detected in artifact content; subscriber identity and ownership are unverified.",
         "finding_category": "data_presence",
         "subject": "phone_number",
         "action_state": "present",
@@ -62,7 +62,12 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.dol.gov/general/ppii",
             }
         ],
-        "compiled_pattern": re.compile(r"\b(?!000|666|9\d\d)\d{3}[- ]?(?!00)\d{2}[- ]?(?!0000)\d{4}\b"),
+        # Standard 3-2-4 groups or nine contiguous digits. Independent optional
+        # separators would also accept a ZIP+4 postal code's 5-4 grouping.
+        "compiled_pattern": re.compile(
+            r"\b(?:(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}|"
+            r"(?!000|666|9\d\d)\d{3} (?!00)\d{2} (?!0000)\d{4}|"
+            r"(?!000|666|9\d\d)\d{3}(?!00)\d{2}(?!0000)\d{4})\b"),
     },
     {
         "id": "pii_date_of_birth",
@@ -128,6 +133,27 @@ ACCOUNT_IDENTIFIER = re.compile(
     re.I,
 )
 
+# Typed field syntax, not a domain/file allowlist. Only the numeric value span
+# is excluded from phone/SSN candidates; adjacent contact fields remain inputs.
+RESOURCE_ID_VALUE = re.compile(
+    r"\b(?:(?:confluence[ \t]+)?page[ \t]+id|space[ _-]?id|homepage[ _-]?id|"
+    r"space[ \t]*\([ \t]*id|space(?=[ \t]+(?:\([ \t]*)?`[0-9])|parent(?=[ \t]+`[0-9])|"
+    r"parent[ \t]+container[ \t]+for[ \t]+weekly[ \t]+pages)\b"
+    r"[`*_\"' (\t]{0,8}(?:(?:!=|==|[:=])[ \t]{0,4})?[`*_\"' \t]{0,8}"
+    r"(?P<value>[0-9]{1,20})(?![\w.-])", re.I,
+)
+RESOURCE_KEY_ID_PAIR = re.compile(
+    r"\bconfluence_space_key`?/`?_id\b(?:[^\n]|\n(?![ \t]*\n)){0,192}?`[^`\n]{1,64}`/`(?P<value>[0-9]{1,20})`", re.I,
+)
+RESOURCE_LITERAL_IDS = re.compile(
+    r"\bliteral[ \t]+IDs[ \t]*\([ \t]*`(?P<value>[0-9]{1,20})`", re.I,
+)
+KEY_PAGES_RESOURCE_VALUE = re.compile(
+    r"(?:\b(?:index|(?:master[ \t]+)?template|parent[ \t]+folder|top-level[ \t]+container)"
+    r"[ \t]*(?:\([ \t]*)?`|\bspace[ \t]+home[ \t]+page:[ \t]*\"[^\"\n]{1,128}\"[ \t]*`)"
+    r"(?P<value>[0-9]{1,20})`", re.I,
+)
+
 
 def detect_sensitive_data_findings(
     text: str,
@@ -141,7 +167,9 @@ def detect_sensitive_data_findings(
         if rule["id"] == "pii_email_address":
             matches, contact_counts = _email_observations(rule["compiled_pattern"], text)
         else:
-            matches = _observations_for_pattern(rule["compiled_pattern"], text)
+            matches = _observations_for_pattern(
+                rule["compiled_pattern"], text,
+                exclude_resource_ids=rule["id"] in {"pii_phone_number", "pii_ssn"})
         if not matches:
             continue
         finding = build_finding(rule, matches, artifact_role)
@@ -222,9 +250,95 @@ def _email_observations(pattern, text):
     return (individual + aliases)[:10], counts
 
 
-def _observations_for_pattern(pattern: re.Pattern[str], text: str) -> List[Dict[str, object]]:
+def _is_typed_resource_value(match, text):
+    if not re.fullmatch(r"[0-9]+", match.group(0)):
+        return False
+    # Only a parser-produced text object may carry Office schema provenance;
+    # spelling the same QName in uploaded Markdown cannot establish it.
+    try:
+        from .artifact_text import OfficeProjectionText
+    except ImportError:
+        from artifact_text import OfficeProjectionText
+    if isinstance(text, OfficeProjectionText) and match.span() in text.resource_id_spans:
+        return True
+    # Exact local span equality prevents an ID elsewhere on the line from
+    # suppressing a genuine phone/SSN; context work stays bounded per candidate.
+    start = max(0, match.start() - 512)
+    context = text[start:min(len(text), match.end() + 32)]
+    expected = (match.start() - start, match.end() - start)
+    for typed in RESOURCE_ID_VALUE.finditer(context):
+        if typed.span("value") == expected:
+            if typed.group(0).lower().startswith('parent') and not typed.group(0).lower().startswith('parent container'):
+                # A backticked parent's number can also be a family contact.
+                # Require nearby explicit page/space resource syntax instead
+                # of inferring a resource from an entire document's subject.
+                before = context[:typed.start()]
+                if not re.search(r"\b(?:confluence|(?:space|page[ \t]+id)[`*_\"' ():=\t]{0,16}[0-9])", before, re.I):
+                    continue
+            return True
+    for typed in RESOURCE_KEY_ID_PAIR.finditer(context):
+        if typed.span("value") == expected and typed.group(0).count('\n') <= 2:
+            return True
+    for typed in RESOURCE_LITERAL_IDS.finditer(context):
+        if typed.span("value") == expected and re.search(
+                r"\b(?:master_template_page_id|wsr_index_page_id|weekly_pages_parent_id|confluence_space_id)\b",
+                context[:typed.start()], re.I):
+            return True
+    return _is_labeled_resource_table_value(match, text) or _is_key_pages_resource_value(match, text)
+
+
+def _is_labeled_resource_table_value(match, text):
+    start = text.rfind('\n', 0, match.start()) + 1
+    end = text.find('\n', match.end())
+    end = len(text) if end < 0 else end
+    if end - start > 512:
+        return False
+    row = text[start:end]
+    typed = re.fullmatch(
+        r"[ \t]*\|[ \t]*(?:space[ _-]?id|(?:confluence[ \t]+)?page[ _-]?id|homepage[ _-]?id)"
+        r"(?:[ \t]+\([^()\n]{1,80}\))?[ \t]*\|[ \t]*`(?P<value>[0-9]{1,20})`[ \t]*\|[ \t]*", row, re.I)
+    return bool(typed and typed.span('value') == (match.start() - start, match.end() - start))
+
+
+def _is_key_pages_resource_value(match, text):
+    """Type only explicit page-resource values in a bounded Markdown column.
+
+    A Key Pages column alongside Space/Purpose establishes the column's local
+    meaning. It never exempts phone/SSN labels or other numbers in that cell.
+    Ambiguous pipe escaping/column counts fall back to ordinary PII matching.
+    """
+    line_start = text.rfind('\n', 0, match.start()) + 1
+    line_end = text.find('\n', match.end())
+    line_end = len(text) if line_end < 0 else line_end
+    if line_end - line_start > 16384:
+        return False
+    row = text[line_start:line_end]
+    if not row.strip().startswith('|') or not row.strip().endswith('|') or '\\|' in row:
+        return False
+    cells = row.split('|')
+    column = row.count('|', 0, match.start() - line_start)
+    offset = sum(len(cell) + 1 for cell in cells[:column])
+    expected = (match.start() - line_start - offset, match.end() - line_start - offset)
+    if column >= len(cells) or not any(typed.span('value') == expected
+                                     for typed in KEY_PAGES_RESOURCE_VALUE.finditer(cells[column])):
+        return False
+    preceding = text[max(0, line_start - 8192):line_start].splitlines()[-10:]
+    for previous in reversed(preceding):
+        if not previous.strip().startswith('|') or not previous.strip().endswith('|') or '\\|' in previous:
+            break
+        headers = [cell.strip().casefold() for cell in previous.split('|')]
+        if len(headers) != len(cells):
+            return False
+        if {'space', 'purpose', 'key pages'} <= set(headers):
+            return headers[column] == 'key pages'
+    return False
+
+
+def _observations_for_pattern(pattern: re.Pattern[str], text: str, *, exclude_resource_ids=False) -> List[Dict[str, object]]:
     observations: List[Dict[str, object]] = []
     for match in pattern.finditer(text):
+        if exclude_resource_ids and _is_typed_resource_value(match, text):
+            continue
         observations.append(
             {
                 "text": re.sub(r"\s+", " ", match.group(0)).strip(),

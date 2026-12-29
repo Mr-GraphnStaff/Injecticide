@@ -20,6 +20,9 @@ CANARIES=["patient-private-original-name","private.person@example.invalid","4111
 def representative_ids():
     picked={}
     for key,item in reviewable_cases().items():
+        # This baseline correction no longer needs a learned override.
+        if item["feature"] == "zip_plus4":
+            continue
         picked.setdefault(item["feature"],key)
     return sorted(picked.values())
 
@@ -122,6 +125,18 @@ def test_scanner_rejects_approval_for_another_engine(tmp_path):
     envelope["scanner_source_sha256"]="f"*64
     from skill_sandbox.package_evidence import scanner_metadata
     with pytest.raises(ValueError):approved_pack(envelope,scanner_metadata())
+
+
+def test_already_fixed_postal_rule_cannot_receive_gate_approval():
+    from test_correction_rules import pack as all_features_pack
+    proposal=all_features_pack()
+    proposal["rules"]=[rule for rule in proposal["rules"] if rule["all_features"] == ["zip_plus4"]]
+    receipt=run_gate(proposal)
+    assert receipt["fp_reductions"] == 0
+    assert receipt["protected_losses"] == 0
+    assert receipt["passed"] is False
+    with pytest.raises(ValueError):
+        validate_receipt(receipt,proposal)
 
 def test_corrupt_and_foreign_inbox_records_never_approve(tmp_path):
     worker,store,pack,sha,_=learned(tmp_path)

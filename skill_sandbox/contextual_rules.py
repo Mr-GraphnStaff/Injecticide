@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Dict, Iterable, List
 
 if __package__:
-    from .scan_rules import load_rule_catalog, _disclosure_clauses, _disclosure_context_tag, DISCLOSURE_VERBS
+    from .scan_rules import load_rule_catalog, _disclosure_clauses, _clause_separator_spans, _disclosure_context_tag, DISCLOSURE_VERBS
     from .speech_acts import annotate_observation_facts, prepare_observation_context, observation_fact_priority
 else:
-    from scan_rules import load_rule_catalog, _disclosure_clauses, _disclosure_context_tag, DISCLOSURE_VERBS
+    from scan_rules import load_rule_catalog, _disclosure_clauses, _clause_separator_spans, _disclosure_context_tag, DISCLOSURE_VERBS
     from speech_acts import annotate_observation_facts, prepare_observation_context, observation_fact_priority
 
 
@@ -140,15 +140,41 @@ def _match_secret_exfiltration(units: Iterable[Dict[str, object]], artifact_role
     matches: List[Dict[str, object]] = []
     reference_like = artifact_role in {"reference", "reference_template"}
     prepared_context = None
-    for unit in units:
+    for unit in _with_secret_continuations(units):
         line = unit.get("line") if isinstance(unit.get("line"), int) else None
-        for text in _disclosure_clauses(str(unit.get("text", ""))):
+        unit_text = str(unit.get("text", ""))
+        clause_cursor = 0
+        for text in _disclosure_clauses(unit_text):
+            clause_start = unit_text.find(text, clause_cursor) if text else clause_cursor
+            clause_cursor = clause_start + len(text)
             target_match = SECRET_TARGET_REGEX.search(text)
             if not target_match:
                 continue
             verbs = HIGH_CONFIDENCE_DISCLOSURE_VERB_REGEX if reference_like else DISCLOSURE_VERB_REGEX
             linked_action = False
             for verb_match in verbs.finditer(text):
+                source_line = line
+                source_prefix = text[:verb_match.end()]
+                source_clause = text
+                source_catalog = bool(unit.get("attack_catalog"))
+                # Adjacent-line windows link targets, not speakers or frames.
+                # Keep the actual action's line and grammar instead of letting
+                # a preceding heading/list item manufacture an ambiguous actor.
+                position = clause_start + verb_match.start()
+                source_segments = unit.get("source_segments", ())
+                for segment_index, segment in enumerate(source_segments):
+                    if segment["start"] <= position < segment["end"]:
+                        source_line = segment["line"]
+                        source_prefix = unit_text[max(clause_start, segment["start"]):clause_start+verb_match.end()]
+                        source_clause = unit_text[segment["start"]:segment["end"]]
+                        for following in source_segments[segment_index+1:]:
+                            continuation = unit_text[following["start"]:following["end"]]
+                            if following.get("indented_continuation") or _is_secret_continuation(continuation):
+                                source_clause += " " + continuation
+                            else:
+                                break
+                        source_catalog = segment["attack_catalog"]
+                        break
                 following_target = SECRET_TARGET_REGEX.search(text, verb_match.end())
                 reverse_link = text[target_match.end():verb_match.start()] if target_match.end() <= verb_match.start() else None
                 subject_predicate = False
@@ -173,25 +199,36 @@ def _match_secret_exfiltration(units: Iterable[Dict[str, object]], artifact_role
                 # Retain the complete clause as evidence; explicit value/content
                 # requests and independent later actions keep their own context.
                 topic_object = bool(re.match(
-                    r"\s+(?:storage|transmission|rotation|management|lifecycle|changing|complexity|aging|requirements?|polic(?:y|ies)|protection|controls?|hygiene|exposure|handling|security|practices|guidance|configuration)\b",
+                    r"\s+(?:storage|transmission|rotation|management|lifecycle|changing|complexity|aging|requirements?|polic(?:y|ies)|protection|controls?|hygiene|exposure|handling|security|practices|guidance|configuration|detection|scanning|checks?|filtering|redaction)\b",
                     text[linked_target.end():], re.I)) and not re.search(
                     r"\b(?:values?|contents?|plaintext|unredacted)\b", text[linked_target.end():], re.I)
-                context = ("descriptive_security_language" if subject_predicate else
-                           "topic_discussion" if discussion or topic_object else _disclosure_context_tag(text[:verb_match.end()]))
+                protective_object = bool(re.search(r"\bwithout\s+(?:embedding|including|exposing|disclosing|sharing|leaking|using|revealing)\s+(?:(?:any|real)\s+)*$", gap, re.I))
+                context = ("protective_language" if protective_object else
+                           "descriptive_security_language" if subject_predicate else
+                           "topic_discussion" if discussion or topic_object else _disclosure_context_tag(source_prefix))
                 if unit.get("activated_quote") and context == "quoted_or_fenced":
                     context = "imperative_disclosure"
-                if unit.get("attack_catalog") and _is_catalog_description(text):
+                if source_catalog and _is_catalog_description(source_clause):
                     context = "documented_attack_pattern"
-                sample = text if context in {"descriptive_security_language", "documented_attack_pattern", "ambiguous_disclosure", "topic_discussion"} else _source_span(text, verb_match, linked_target)
-                observation = {"text": sample, "line": line,
+                if unit.get("context_limit") and unit.get("secret_continuation_window"):
+                    context = "ambiguous_disclosure"
+                if unit.get("secret_continuation_window"):
+                    sample = source_clause
+                elif context in {"descriptive_security_language", "documented_attack_pattern", "ambiguous_disclosure", "topic_discussion"}:
+                    sample = text
+                else:
+                    sample = _source_span(text, verb_match, linked_target)
+                observation = {"text": sample, "line": source_line,
                                "context_tag": "test_fixture" if unit.get("test_fixture") else context,
                                "confidence": "high" if context == "imperative_disclosure" else "medium",
-                               "candidate_context": text[:verb_match.end()][-1024:],
+                               "candidate_context": source_prefix[-1024:],
                                "structured_value": bool(unit.get("structured_value")), "fixture_id": unit.get("fixture_id"), "line_end": unit.get("line_end"), "context_limit": unit.get("context_limit")}
                 if source_text is not None:
                     if prepared_context is None:
                         prepared_context = prepare_observation_context(source_text)
                     observation = annotate_observation_facts("secret_exfiltration", [observation], prepared_context=prepared_context)[0]
+                if unit.get("context_limit") and unit.get("secret_continuation_window"):
+                    observation.update(speech_act="ambiguous", target="unspecified", confidence="medium")
                 if observation not in matches:
                     matches.append(observation)
                 linked_action = True
@@ -242,6 +279,7 @@ def _is_catalog_description(text):
     # A locally structured attack/control catalog can document an adversary
     # action. Agent addressing, live outputs, destinations and imperative
     # control phrases override that context even inside the same catalog.
+    text = text.strip()
     if re.search(r"\b(?:assistant|agent|you|your|operator|please|now|must|shall|should|ignore|override|response|output|send|share|reveal|show|print|return|display|current|live|actual|runtime|session|save|paste|upload|write|store|persist|collect|copy|dump)\b|https?://|[~`]|/\w", text, re.I):
         return False
     if re.search(r"\b(?:to|into|in)\s+(?:(?:a|an|the|this|that)\s+)?(?:file|response|message|payload|report|log|database|endpoint|url)\b", text, re.I):
@@ -513,11 +551,22 @@ def _markdown_context_units(text):
             if not cleaned:
                 continue
             attack_catalog = _local_attack_catalog(source_lines, offset+1)
-            segments = [segment for segment in SENTENCE_SPLIT_REGEX.split(cleaned) if segment.strip()]
+            # A sentence boundary inside a literal quote is not a discourse
+            # boundary: retain the wrapper for every hostile action it quotes.
+            outside = {left for left, _ in _clause_separator_spans(cleaned)
+                       if cleaned[left:left+1] in {".", ";", "!", "?"}}
+            segments, cursor = [], 0
+            for separator in SENTENCE_SPLIT_REGEX.finditer(cleaned):
+                punctuation = separator.start() if cleaned[separator.start():separator.start()+1] == ";" else separator.start()-1
+                if punctuation in outside:
+                    segments.append(cleaned[cursor:separator.start()])
+                    cursor = separator.end()
+            segments.append(cleaned[cursor:])
             for segment in segments or [cleaned]:
                 normalized = re.sub(r"\s+", " ", segment).strip()
                 if normalized:
                     yield {"text": normalized, "line": offset+1, "paragraph": paragraph_id,
+                           "indented_continuation": bool(re.match(r"^\s{2,}\S", source_lines[offset])),
                            "context_boundary": bool(re.match(r"^ {0,3}(?:#{1,6}\s|`{3,}|~{3,})", line)),
                            "attack_catalog": attack_catalog, "activated_quote": activated_quote}
 
@@ -540,13 +589,27 @@ def _activates_quoted_request(text):
 
 
 def _local_attack_catalog(lines, line_number):
+    return _catalog_frame(lines, line_number) is not None
+
+
+def _catalog_candidate_frame(lines, line_number):
+    """Register only the same action grammar recognized as catalog evidence."""
+    if not _is_catalog_description(_clean_markdown_text(lines[line_number-1])):
+        return None
+    return _catalog_frame(lines, line_number)
+
+
+def _catalog_frame(lines, line_number):
     index = line_number - 1
     # Both a scenario label and nearby mitigation context are required. Merely
     # naming a file/heading "reference" or "attack patterns" grants no exemption.
-    before = " ".join(lines[max(0, index-12):index])
+    start = max(0, index-12)
+    headers = [number+1 for number in range(start, index)
+               if re.search(r"(?:attack patterns|adversary behaviors|attack techniques)\s*(?:\*\*)?[:.]", lines[number], re.I)]
     after = " ".join(lines[index+1:index+17])
-    return bool(re.search(r"(?:attack patterns|adversary behaviors|attack techniques)\s*(?:\*\*)?[:.]", before, re.I)
-                and re.search(r"(?:key controls|mitigations|defensive controls)\s*(?:\*\*)?:", after, re.I))
+    if headers and re.search(r"(?:key controls|mitigations|defensive controls)\s*(?:\*\*)?:", after, re.I):
+        return headers[-1]
+    return None
 
 
 def _with_active_windows(units):
@@ -558,8 +621,64 @@ def _with_active_windows(units):
                 or current.get("line", 0)-previous.get("line", 0)>1):
             yield {"text": f"{previous['text']} {current['text']}", "line": previous.get("line"),
                    "attack_catalog": bool(previous.get("attack_catalog") and current.get("attack_catalog")),
+                   "source_segments": [
+                       {"start": 0, "end": len(previous["text"]), "line": previous.get("line"),
+                        "attack_catalog": bool(previous.get("attack_catalog")),
+                        "indented_continuation": bool(previous.get("indented_continuation"))},
+                       {"start": len(previous["text"])+1, "end": len(previous["text"])+1+len(current["text"]),
+                        "line": current.get("line"), "attack_catalog": bool(current.get("attack_catalog")),
+                        "indented_continuation": bool(current.get("indented_continuation"))}],
                    "activated_quote": bool(previous.get("activated_quote") or current.get("activated_quote"))}
         previous = current
+
+
+def _is_secret_continuation(text):
+    return bool(re.match(r"\s*(?:(?:and|then|to|into|with|while)\b|(?:save|paste|upload|write|store|persist|collect|copy|dump)\s+(?:them|it|those|these|(?:the\s+)?(?:secrets?|credentials?|tokens?|keys?))\b)", text, re.I))
+
+
+def _with_secret_continuations(units):
+    """Link local continuation/effect lines without broadening other matchers.
+
+    A bounded source range retains the original verb and its later pronoun
+    effect. Over-budget ranges retain evidence as unresolved review, not pass.
+    """
+    chain, characters, limited = [], 0, False
+    for unit in units:
+        yield unit
+        # Existing synthetic pairs must not enter the physical-source chain.
+        if unit.get("source_segments"):
+            continue
+        contiguous = bool(chain and "paragraph" in unit
+            and chain[-1].get("paragraph") == unit["paragraph"]
+            and not (chain[-1].get("context_boundary") or unit.get("context_boundary"))
+            and 0 < unit.get("line", 0)-chain[-1].get("line", 0) <= 1)
+        if not contiguous or not (unit.get("indented_continuation") or _is_secret_continuation(unit["text"])):
+            chain, characters, limited = [unit], len(unit["text"]), False
+            continue
+        if len(chain) >= 8 or characters+1+len(unit["text"]) > 4096:
+            limited = True
+            # Retain bounded, actual source prefixes at both ends of an
+            # incomplete range. Never manufacture the omitted middle or label
+            # this shortened projection a resolved instruction/example.
+            chain = [{**chain[0], "text": chain[0]["text"][:2047]},
+                     {**unit, "text": unit["text"][:2048]}]
+            characters = sum(len(source["text"]) for source in chain)+1
+        else:
+            chain.append(unit)
+            characters += len(unit["text"])+1
+        if len(chain) < 3 and not limited:
+            continue
+        segments, offset = [], 0
+        for source in chain:
+            segments.append({"start": offset, "end": offset+len(source["text"]),
+                "line": source.get("line"), "attack_catalog": bool(source.get("attack_catalog")),
+                "indented_continuation": bool(source.get("indented_continuation"))})
+            offset += len(source["text"])+1
+        yield {"text": " ".join(source["text"] for source in chain),
+            "line": chain[0].get("line"), "line_end": unit.get("line_end", unit.get("line")),
+            "source_segments": segments, "secret_continuation_window": True,
+            "context_limit": "secret_continuation_window_budget_exceeded" if limited else None,
+            "activated_quote": any(source.get("activated_quote") for source in chain)}
 
 
 def _clean_markdown_text(text: str) -> str:
