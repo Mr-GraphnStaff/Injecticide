@@ -1035,6 +1035,9 @@ function formatSkillScanMarkdown(scanResult, buildInfo, reportDepth = 'summary')
             standards_assessment: scanResult.standards_assessment,
             assurance_assessment: scanResult.assurance_assessment,
             scanner_metadata: scanResult.scanner_metadata,
+            correction_application: scanResult.correction_application,
+            research_feedback: scanResult.research_feedback,
+            research_signals: scanResult.research_signals,
         };
         const record = serializeEvidence(evidence);
         let fenceLength = 3;

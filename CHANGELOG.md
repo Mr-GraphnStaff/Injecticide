@@ -24,6 +24,9 @@ See [release scope](docs/releases/0.20.4.md) and the maintained
 - Make scheduled-worker health reflect persisted failures, stale leases and
   exhaustion. Add sanitized stage diagnostics and bounded explicit recovery
   grants without resetting attempts, approving rules or changing model access.
+- Select research quotations by captured evidence ID instead of asking the
+  local model to reproduce text. Preserve exact source/literal validation.
+  Include correction application and research-feedback state in detailed exports.
 
 ## 0.20.3 - 2026-12-28
 

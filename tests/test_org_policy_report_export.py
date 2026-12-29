@@ -81,13 +81,18 @@ process.stdin.on('end',()=>{
   {path:'clean.md',sha256:'a'.repeat(64),size:8,assessment_state:'text_analyzed',findings:[],display_controls:'\u202e\u2066',reason:'```json\n<script>alert(1)</script>\n```'+'` '.repeat(150000)},
   {path:'unread.bin',size:3,assessment_state:'unsupported',skipped:true,reason:'unsupported format',findings:[],analysis_coverage:{content:{status:'not_performed'}}}
  ],policy_evaluation:{status:'none',organization_report:{deciding_rules:[{id:'retained-rule'}]}},
- extension_security:{coverage:{limits:['retained-limit']}},coverage:{status:'partial',analyzed_files:1,total_files:2}};
+ extension_security:{coverage:{limits:['retained-limit']}},coverage:{status:'partial',analyzed_files:1,total_files:2},
+ correction_application:{state:'active',revision:7,pack_sha256:'c'.repeat(64),matched_observations:2,rules:['retained-correction']},
+ research_feedback:{status:'signal_queued',transport:'scheduled_research_signals',reviewed_label:false},
+ research_signals:{status:'queued',sensitive_data_retained:false}};
  const before=JSON.stringify(fixture);
  const detailed=ctx.formatSkillScanMarkdown(fixture,{},'detailed');
  for(const marker of ['clean.md','unread.bin','a'.repeat(64),'not_performed','retained-rule','retained-limit','Complete file inventory: 2'])assert.ok(detailed.includes(marker),marker);
  const records=Array.from(detailed.matchAll(/^(`{3,})json\n([\s\S]*?)^\1$/gm),match=>JSON.parse(match[2]));
  assert.deepEqual(records.find(record=>record.path==='clean.md'),fixture.files[0]);
  assert.deepEqual(records.find(record=>record.path==='unread.bin'),fixture.files[1]);
+ const packageEvidence=records.find(record=>record.policy_evaluation);
+ for(const key of ['correction_application','research_feedback','research_signals'])assert.deepEqual(packageEvidence[key],fixture[key]);
  assert.ok(!detailed.includes('\u202e'));
  assert.ok(!detailed.includes('\u2066'));
  assert.equal(JSON.stringify(fixture),before);
