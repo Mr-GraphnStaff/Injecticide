@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.3 - 2026-12-28
+
+See [release notes and validation scope](docs/releases/0.20.3.md).
+
+- Retry transient catalog writer contention with bounded transaction replay;
+  preserve rollback, retained evidence and explicit storage failures.
+- Keep local database failures separate from remote source-fetch failures.
+  Recover collection after transient writer contention without waiting for the
+  next daily collection, while retaining an unhealthy status until recovery.
+- Retain the scanner accuracy, policy evidence and detailed-report improvements
+  introduced in 0.20.2. Production acceptance includes concurrent collection
+  and scan-policy traffic, not startup health alone.
+
 ## 0.20.2 - 2026-12-28
 
 See [release notes and validation scope](docs/releases/0.20.2.md).

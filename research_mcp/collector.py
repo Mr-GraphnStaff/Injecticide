@@ -5,6 +5,7 @@ import logging
 import json
 import math
 import re
+import sqlite3
 import threading
 import time
 from email.utils import parsedate_to_datetime
@@ -12,12 +13,13 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
-from .catalog import Catalog, now
+from .catalog import Catalog, now, is_sqlite_busy
 from .recovery import TriageRecovery
 from .fetch import USER_AGENT, MAX_BYTES, canonical_url, fetch, in_scope
 from .apis import API_CONNECTORS, GITHUB_HEADERS, api_connector, normalize_api
 
 LOG = logging.getLogger(__name__)
+STORAGE_BUSY_RETRY_SECONDS = 30
 
 
 def retry_seconds(value: str | None, default: int = 3600) -> float:
@@ -237,6 +239,10 @@ class Collector:
                     else:
                         text, links = ("", []) if response.status == 304 else project(response)
                     changed += self.catalog.record(page, response, text, links)
+                except sqlite3.Error:
+                    # Local storage is not a remote-source failure. In
+                    # particular, do not issue another write to a busy catalog.
+                    raise
                 except Exception as error:
                     failures += 1
                     self.catalog.failure(page, error)
@@ -251,23 +257,28 @@ class Collector:
 
     def run(self):
         next_cycle = 0
+        storage_retry_at = None
         while not self.stop_event.is_set():
             self.wake.clear()
             with self.lock:
                 requested = sorted(self.pending)
                 self.pending.clear()
             periodic = time.monotonic() >= next_cycle
-            if periodic or requested:
+            storage_retry = storage_retry_at is not None and time.monotonic() >= storage_retry_at
+            if periodic or requested or storage_retry:
                 cycle_started = time.monotonic()
                 self.status["running"] = True
                 try:
-                    self.status["last_result"] = self.collect(None if periodic else requested)
+                    self.status["last_result"] = self.collect(None if periodic or storage_retry else requested)
                     self.status["last_error"] = None
+                    storage_retry_at = None
                     if self.after_collection is not None:
                         self.triage.schedule()
                         self.triage.run_due()
                 except Exception as error:
                     self.status["last_error"] = type(error).__name__
+                    storage_retry_at = (time.monotonic() + STORAGE_BUSY_RETRY_SECONDS
+                                        if is_sqlite_busy(error) else None)
                     LOG.exception("Research cycle failed")
                 finally:
                     self.status["last_cycle"] = now()
@@ -278,8 +289,10 @@ class Collector:
                     next_cycle = cycle_started + self.interval
             if not self.stop_event.is_set():
                 self.triage.run_due()
-            self.wake.wait(min(30, max(0, next_cycle - time.monotonic()),
-                               self.triage.wait_seconds()))
+            delays = [30, max(0, next_cycle - time.monotonic()), self.triage.wait_seconds()]
+            if storage_retry_at is not None:
+                delays.append(max(0, storage_retry_at - time.monotonic()))
+            self.wake.wait(min(delays))
 
     def close(self):
         self.stop_event.set()
