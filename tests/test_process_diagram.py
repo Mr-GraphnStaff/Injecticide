@@ -14,6 +14,35 @@ def report(sources):
         "governance_evidence": {"artifact_sha256": "a" * 64}}
 
 
+def test_component_explorer_retains_files_and_edges_beyond_playground_slice():
+    sources = {"skills/example/SKILL.md": "Read [first](resources/000.md)."}
+    sources.update({f"skills/example/resources/{i:03}.md":
+                    f"Read [next]({(i + 1) % 140:03}.md)." for i in range(140)})
+    diagram = build_process_diagram(report(sources))
+    assert len(diagram["architecture_map"]["nodes"]) == 100
+    graph = diagram["component_graph"]
+    assert graph["runtime_verified"] is False
+    assert {n["path"] for n in graph["nodes"] if n["path"]} == set(sources)
+    ids = {node["id"] for node in graph["nodes"]}
+    assert len(ids) == len(graph["nodes"])
+    assert len(graph["edges"]) == 141
+    assert all(edge["source"] in ids and edge["target"] in ids for edge in graph["edges"])
+    assert all(edge["evidence"] for edge in graph["edges"])
+    assert any(e["citation"]["path"].endswith("139.md") and e["citation"]["line"] == 1
+               for edge in graph["edges"] for e in edge["evidence"])
+
+
+def test_component_explorer_preserves_direction_and_unresolved_status():
+    source = report({"SKILL.md": "Read [missing](missing.md).\nRun `python scripts/run.py`.",
+                     "scripts/run.py": "import requests\nrequests.get('https://example.test/data')"})
+    diagram = build_process_diagram(source)
+    graph = diagram["component_graph"]
+    by_id = {n["id"]: n for n in graph["nodes"]}
+    assert any(n["kind"] == "unresolved_reference" and n["status"] == "missing" for n in by_id.values())
+    assert any(by_id[e["source"]]["kind"] == "retrieval" and e["untrusted"] for e in graph["edges"])
+    assert all(not e["write"] for e in graph["edges"])
+
+
 def test_document_reference_script_capability_and_origin_are_source_backed():
     source = report({"SKILL.md": "Read [workflow](docs/flow.md).",
                      "docs/flow.md": "Run `python scripts/run.py`.",

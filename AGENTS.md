@@ -12,6 +12,31 @@ keep Injecticide aligned with real-world red-team prompt-injection standards
 
 This is a binding protocol for all automated assistants.
 
+## Checkout path and ownership preflight
+
+The canonical path recorded for this checkout is
+`\\raspberrypi\nvme\projects\Injecticide`. `Y:\projects\Injecticide` is a
+mapped-drive alias of that checkout. Use the recorded canonical path for
+`working_area.py check`, `maintain`, and `run`.
+
+If an ownership check fails when using a mapped drive, diagnose the path before
+declaring the task blocked:
+
+1. Read `working/.agent-control/policy.json` without changing it.
+2. Verify that the requested path and the recorded root identify the same
+   directory, for example with Python `os.path.samefile`.
+3. If they are the same checkout, repeat the check using the recorded root.
+   Continue only if the full check passes, then run maintenance and all
+   development/test/research commands through the required launcher.
+4. If identity cannot be verified or the canonical-path check fails, stop the
+   affected operation and report the exact remaining failure.
+
+Resolving a verified alias does not authorize switching repositories, rewriting
+ownership metadata, reinitializing controls, weakening exclusions, or bypassing
+the scratch boundary. Investigate read-only diagnostics before asking the owner
+to repair an environment issue. Continue authorized work when verification
+succeeds; a mapped-drive spelling mismatch alone is not a task blocker.
+
 1. Mission of Injecticide
 
 Injecticide is a Python-based framework that performs:
