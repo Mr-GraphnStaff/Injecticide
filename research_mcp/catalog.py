@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
+from functools import wraps
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +15,27 @@ from .fetch import HARD_MAX_BYTES, MAX_BYTES, canonical_url, in_scope
 from .apis import API_CONNECTORS, api_connector, github_releases, is_github_releases_url
 
 STATUS = "STATUS: UNKNOWN — UNVERIFIED"
+BUSY_RETRY_DELAYS = (0.1, 0.25)
+
+
+def is_sqlite_busy(error: Exception) -> bool:
+    """Classify primary/extended BUSY codes, never localized error messages."""
+    code = getattr(error, "sqlite_errorcode", None)
+    return isinstance(error, sqlite3.Error) and isinstance(code, int) and (code & 255) == sqlite3.SQLITE_BUSY
+
+
+def _retry_busy(operation):
+    """Replay only a whole transaction after its context rolled back/closed."""
+    @wraps(operation)
+    def call(*args, **kwargs):
+        for attempt in range(len(BUSY_RETRY_DELAYS) + 1):
+            try:
+                return operation(*args, **kwargs)
+            except sqlite3.Error as error:
+                if not is_sqlite_busy(error) or attempt == len(BUSY_RETRY_DELAYS):
+                    raise
+                time.sleep(BUSY_RETRY_DELAYS[attempt])
+    return call
 
 
 def now() -> str:
@@ -119,10 +142,21 @@ class Catalog:
                 "SELECT * FROM pages WHERE source=? ORDER BY checked IS NOT NULL, checked, url",
                 (source_id,)) if active_page(self.sources[source_id], r["url"])][:limit]
 
+    @_retry_busy
     def record(self, page: dict, response, text: str, links: list[str]) -> bool:
         sid, url = page["source"], page["url"]
         timestamp = now()
+        digest = hashlib.sha256(response.body).hexdigest()
+        retained_text = text[:100000]
+        seeds = {canonical_url(seed) for seed in self.sources[sid]["seeds"]}
+        discovered = []
+        if self.sources[sid].get("discovery", True):
+            discovered = [canonical_url(link) for link in links
+                          if in_scope(link, self.sources[sid]["scopes"])]
         with self.db() as db:
+            # Serialize the baseline read with its update. Without this,
+            # concurrent same-page writers can both decide a snapshot is new.
+            db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM pages WHERE source=? AND url=?", (sid, url)).fetchone():
                 return False  # This page rotated out while a bounded cycle was in flight.
             previous = db.execute(
@@ -132,13 +166,12 @@ class Catalog:
                 raise ValueError("304 without a retained baseline")
             if response.status not in (200, 304):
                 raise ValueError(f"HTTP {response.status}")
-            digest = hashlib.sha256(response.body).hexdigest()
             changed = response.status == 200 and (previous is None or previous[0] != digest)
             if changed:
                 db.execute("""INSERT INTO snapshots
                     (source,url,final_url,retrieved,sha256,media,body,text,previous_sha256)
                     VALUES (?,?,?,?,?,?,?,?,?)""", (sid, url, response.url, timestamp, digest,
-                    response.headers.get("content-type", ""), response.body, text[:100000],
+                    response.headers.get("content-type", ""), response.body, retained_text,
                     previous[0] if previous else None))
                 db.execute("""DELETE FROM snapshots WHERE source=? AND url=? AND id NOT IN
                     (SELECT id FROM snapshots WHERE source=? AND url=? ORDER BY id DESC LIMIT 3)""",
@@ -150,12 +183,8 @@ class Catalog:
             # A per-source ceiling stops one vendor consuming the whole frontier.
             count = db.execute("SELECT count(*) FROM pages WHERE source=?", (sid,)).fetchone()[0]
             rotations = 0
-            seeds = {canonical_url(seed) for seed in self.sources[sid]["seeds"]}
-            for link in links:
-                if not self.sources[sid].get("discovery", True):
-                    break
+            for link in discovered:
                 if in_scope(link, self.sources[sid]["scopes"]):
-                    link = canonical_url(link)
                     if db.execute("SELECT 1 FROM pages WHERE source=? AND url=?", (sid, link)).fetchone():
                         continue
                     if count >= 100:
@@ -176,6 +205,7 @@ class Catalog:
                                         (sid, link)).rowcount
             return changed
 
+    @_retry_busy
     def failure(self, page: dict, error: Exception):
         # Store a bounded diagnostic as untrusted metadata; operational logs omit it.
         with self.db() as db:
