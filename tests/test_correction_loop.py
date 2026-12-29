@@ -127,10 +127,11 @@ def test_scanner_rejects_approval_for_another_engine(tmp_path):
     with pytest.raises(ValueError):approved_pack(envelope,scanner_metadata())
 
 
-def test_already_fixed_postal_rule_cannot_receive_gate_approval():
+def test_already_fixed_base_rule_cannot_receive_gate_approval():
+    feature = "zip_plus4"
     from test_correction_rules import pack as all_features_pack
     proposal=all_features_pack()
-    proposal["rules"]=[rule for rule in proposal["rules"] if rule["all_features"] == ["zip_plus4"]]
+    proposal["rules"]=[rule for rule in proposal["rules"] if rule["all_features"] == [feature]]
     receipt=run_gate(proposal)
     assert receipt["fp_reductions"] == 0
     assert receipt["protected_losses"] == 0
@@ -138,11 +139,81 @@ def test_already_fixed_postal_rule_cannot_receive_gate_approval():
     with pytest.raises(ValueError):
         validate_receipt(receipt,proposal)
 
+
+def test_confluence_rule_remains_useful_for_text_but_database_baseline_is_correct():
+    from test_correction_rules import pack as all_features_pack
+    proposal = all_features_pack()
+    proposal["rules"] = [rule for rule in proposal["rules"] if rule["all_features"] == ["confluence_page_id"]]
+    receipt = run_gate(proposal)
+    cases = {case["id"]: case for case in receipt["cases"]}
+    assert cases["database_page_benign"]["baseline"] == []
+    assert cases["database_page_benign"]["corrected"] == []
+    assert receipt["fp_reductions"] == 2
+    assert receipt["protected_losses"] == 0
+    assert receipt["introduced_actionable"] == 0
+    assert receipt["unrelated_changes"] == 0
+    assert receipt["passed"]
+
 def test_corrupt_and_foreign_inbox_records_never_approve(tmp_path):
     worker,store,pack,sha,_=learned(tmp_path)
     (worker.outbox/("f"*64+".json")).write_text('{"schema":"injecticide.correction-proposal.v1"}')
     assert store.import_files()["imported"]==0
     assert store.active()["pack"] is None
+
+
+def test_contract_upgrade_preserves_known_history_without_trusting_stale_or_corrupt_input(tmp_path, monkeypatch):
+    from research_mcp import correction_learning, correction_rules, correction_store
+    from research_mcp.correction_learning import canonical
+    worker, store, _, old_sha, _ = learned(tmp_path)
+    history = copy.deepcopy(store.list())
+    original_path, = worker.outbox.glob("*.json")
+    original_bytes = original_path.read_bytes()
+    old_proposal = json.loads(original_bytes)
+    assert store.get(old_sha)[0] == "review"
+
+    # Model a release's new source-owned contract without editing any source.
+    new_contract = "f" * 64
+    for module in (correction_learning, correction_rules, correction_store):
+        monkeypatch.setattr(module, "contract_digest", lambda: new_contract)
+    assert store.import_files() == {"imported": 0, "last_error": None}
+    assert store.list() == history
+    assert original_path.read_bytes() == original_bytes
+    with pytest.raises(ValueError):
+        store.get(old_sha)
+    with pytest.raises(ValueError):
+        store.approve(old_sha, {})
+
+    # A known filename cannot bypass byte integrity, even for retained history.
+    original_path.write_bytes(original_bytes + b" ")
+    assert store.import_files() == {"imported": 0, "last_error": "ValueError"}
+    assert store.list() == history
+    original_path.write_bytes(original_bytes)
+    assert store.import_files() == {"imported": 0, "last_error": None}
+
+    # A different artifact with an already-known pack digest is still new input,
+    # and must validate against the current contract before it is deduplicated.
+    unknown_old = copy.deepcopy(old_proposal)
+    unknown_old["run_id"] = "c" * 32
+    unknown_bytes = canonical(unknown_old)
+    unknown_path = worker.outbox / (hashlib.sha256(unknown_bytes).hexdigest() + ".json")
+    unknown_path.write_bytes(unknown_bytes)
+    assert store.import_files() == {"imported": 0, "last_error": "ValueError"}
+    assert store.list() == history
+    unknown_path.unlink()
+
+    fresh = copy.deepcopy(old_proposal)
+    fresh["run_id"] = "d" * 32
+    fresh["contract_sha256"] = new_contract
+    fresh["pack"]["contract_sha256"] = new_contract
+    fresh["pack_sha256"] = pack_digest(fresh["pack"])
+    fresh_bytes = canonical(fresh)
+    (worker.outbox / (hashlib.sha256(fresh_bytes).hexdigest() + ".json")).write_bytes(fresh_bytes)
+    assert store.import_files() == {"imported": 1, "last_error": None}
+    assert len(store.list()["items"]) == len(history["items"]) + 1
+    assert store.get(fresh["pack_sha256"])[0] == "review"
+    assert original_path.read_bytes() == original_bytes
+    with store.catalog.db() as db:
+        assert db.execute("SELECT count(*) FROM correction_activations").fetchone()[0] == 0
 
 def test_context_resets_after_failed_scan(tmp_path):
     _,_,pack,_,_=learned(tmp_path)
@@ -182,8 +253,9 @@ def test_native_database_gate_covers_real_classifier_and_cell_paths(tmp_path):
     _,_,pack,_,_=learned(tmp_path)
     receipt=run_gate(pack)
     cases={case["id"]:case for case in receipt["cases"]}
-    for key,detector in [("database_phone_benign","pii_ssn"),("database_page_benign","pii_phone_number")]:
-        assert detector in cases[key]["baseline"]
-        assert detector not in cases[key]["corrected"]
+    assert "pii_ssn" in cases["database_phone_benign"]["baseline"]
+    assert "pii_ssn" not in cases["database_phone_benign"]["corrected"]
+    assert cases["database_page_benign"]["baseline"] == cases["database_page_benign"]["corrected"] == []
+    assert cases["database_page_benign"]["baseline_outcomes"] == cases["database_page_benign"]["corrected_outcomes"]
     for key in ["database_sensitive_protected","database_many_sensitive_protected"]:
         assert cases[key]["baseline_outcomes"]==cases[key]["corrected_outcomes"]

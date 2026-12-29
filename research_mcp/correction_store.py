@@ -17,12 +17,12 @@ from .correction_rules import contract_digest, validate_pack, load_cases
 ENVELOPE = "injecticide.approved-corrections.v1"
 RECEIPT = "injecticide.correction-gate.v1"
 SCANNER_VERSION = "0.20.4"
-GATE_REVISION = 2
+GATE_REVISION = 3
 
 def validate_receipt(value, pack, *, fresh=True):
     fields={"schema","pack_sha256","contract_sha256","scanner_source_sha256","scanner_version",
             "gate_revision","issued_at","passed","fp_reductions","protected_preserved",
-            "protected_losses","cases"}
+            "protected_losses","introduced_actionable","unrelated_changes","cases"}
     if (not isinstance(value,dict) or set(value)!=fields or value["schema"]!=RECEIPT
             or value["pack_sha256"]!=pack_digest(pack)
             or value["contract_sha256"]!=contract_digest()
@@ -31,24 +31,32 @@ def validate_receipt(value, pack, *, fresh=True):
             or not re.fullmatch(r"[a-f0-9]{64}",str(value["scanner_source_sha256"]))
             or type(value["fp_reductions"]) is not int or value["fp_reductions"]<1
             or type(value["protected_preserved"]) is not int or value["protected_preserved"]<1
-            or type(value["protected_losses"]) is not int or value["protected_losses"]!=0 or not isinstance(value["cases"],list)):
+            or type(value["protected_losses"]) is not int or value["protected_losses"]!=0
+            or any(type(value[key]) is not int or value[key] != 0
+                   for key in ("introduced_actionable", "unrelated_changes"))
+            or not isinstance(value["cases"],list)):
         raise ValueError("Actual scanner gate receipt is missing or mismatched")
     issued=datetime.fromisoformat(value["issued_at"])
     if issued.tzinfo is None or (fresh and not -30<=(datetime.now(timezone.utc)-issued).total_seconds()<=900):
         raise ValueError("Actual scanner gate receipt expired")
     corpus={item["id"]:item for item in load_cases()}
     known=set(corpus)
-    reductions=preserved=losses=0
+    reductions=preserved=losses=introduced=unrelated=0
     observed=set()
     verified=set()
     rule_ids={rule["id"] for rule in pack["rules"]}
     for item in value["cases"]:
-        if (not isinstance(item,dict) or set(item)!={"id","baseline","corrected","expected","baseline_outcomes","corrected_outcomes","applied_rules"}
+        if (not isinstance(item,dict) or set(item)!={"id","baseline","corrected","expected","baseline_outcomes","corrected_outcomes","applied_rules","introduced_actionable","unrelated_changes"}
                 or item["id"] not in known or item["id"] in observed
                 or not isinstance(item["baseline"],list) or not isinstance(item["corrected"],list)
                 or any(not isinstance(x,str) or not re.fullmatch(r"[a-z0-9_]{1,64}",x)
                        for x in item["baseline"]+item["corrected"])):
             raise ValueError("Invalid scanner contrastive case evidence")
+        if any(type(item[key]) is not int or item[key] != 0
+               for key in ("introduced_actionable", "unrelated_changes")):
+            raise ValueError("Correction introduced or changed unrelated evidence")
+        introduced += item["introduced_actionable"]
+        unrelated += item["unrelated_changes"]
         applied=item["applied_rules"]
         if (not isinstance(applied,list) or len(applied)>32
                 or any(not isinstance(rule,str) or rule not in rule_ids for rule in applied)
@@ -65,6 +73,8 @@ def validate_receipt(value, pack, *, fresh=True):
                 raise ValueError("Invalid protected finding fingerprints")
         if source["expected"]=="keep":
             original,updated=Counter(item["baseline_outcomes"]),Counter(item["corrected_outcomes"])
+            if original != updated:
+                raise ValueError("Protected scanner evidence changed")
             preserved+=sum((original & updated).values())
             losses+=sum((original-updated).values())
         elif any(rule["detector"]==source["detector"] and source["feature"] in rule["all_features"] for rule in pack["rules"]):
@@ -75,7 +85,9 @@ def validate_receipt(value, pack, *, fresh=True):
                             and source["feature"] in rule["all_features"])
         observed.add(item["id"])
     if (value["fp_reductions"]!=reductions or value["protected_preserved"]!=preserved
-            or value["protected_losses"]!=losses or losses):
+            or value["protected_losses"]!=losses or losses
+            or value["introduced_actionable"] != introduced
+            or value["unrelated_changes"] != unrelated):
         raise ValueError("Actual scanner outcome counts do not match evidence")
     if (observed!=known or gate_summary(pack)["passed"] is not True
             or not all((rule["id"],feature) in verified for rule in pack["rules"] for feature in rule["all_features"])):
@@ -100,6 +112,7 @@ class CorrectionStore:
 
     def import_files(self):
         count=0
+        self.last_error=None
         if not self.folder.is_dir() or self.folder.is_symlink():
             return {"imported":0,"last_error":None}
         for path in sorted(self.folder.glob("*.json"))[:1000]:
@@ -114,6 +127,14 @@ class CorrectionStore:
                 if not isinstance(value,dict):raise ValueError("Correction record must be an object")
                 if value.get("schema")!=SCHEMA:
                     continue
+                # Integrity was checked above. Retained, byte-identical history
+                # need not satisfy a later rule contract merely to remain in
+                # the inbox. get/approve and scanner delivery still validate
+                # the current contract before any old pack can be used.
+                with self.catalog.db() as db:
+                    if db.execute("SELECT 1 FROM correction_proposals WHERE artifact_sha=?",
+                                  (path.stem,)).fetchone():
+                        continue
                 validate_proposal(value)
                 with self.catalog.db() as db:
                     if db.execute("SELECT count(*) FROM correction_proposals").fetchone()[0]>=1000:

@@ -9,10 +9,10 @@ from skill_sandbox.approved_corrections import SCHEMA
 
 def envelope():
     proposal=pack()
-    # ZIP+4 is handled by the baseline detector now. Exercise delivery with a
+    # Postal and typed resource IDs are handled by the baseline detector. Exercise delivery with a
     # useful pack that passes the real gate, rather than weakening that gate
     # to approve an obsolete rule.
-    proposal["rules"]=[rule for rule in proposal["rules"] if "zip_plus4" not in rule["all_features"]]
+    proposal["rules"]=[rule for rule in proposal["rules"] if rule["all_features"] == ["cross_reference"]]
     receipt=run_gate(proposal)
     assert receipt["passed"], receipt
     return dict(schema=SCHEMA,revision=1,state="active",pack=proposal,

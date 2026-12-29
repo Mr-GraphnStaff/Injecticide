@@ -10,6 +10,11 @@ for email, North American telephone, SSN, labeled birth-date, labeled medical
 record and labeled account-identifier candidates. Every numeric entry records
 its pattern, flags, purpose, validation scope, known exclusions and sources.
 Metadata describes the implementation; it does not implement extra exclusions.
+Database column profiling uses these same phone and SSN patterns rather than a
+second permissive digit matcher. Complete value checks preserve supported phone
+formatting and bounded extensions, reject date-shaped values, and apply typed
+resource exclusions only to exact numeric spans. A formatted contact or adjacent
+SSN remains inspected even when its column has a resource-like name.
 
 The process is:
 
@@ -66,9 +71,23 @@ false-positive reduction and preservation of protected outcomes. A feature
 already fixed in the base engine cannot earn an improvement count or justify a
 redundant learned override. Remove obsolete features from a proposed replacement
 and gate the remaining pack; never weaken that requirement.
+Gate revision 3 additionally rejects new actionable observations or changed
+unrelated evidence. Source-owned real SQLite controls cover resource identifiers,
+dates and mixed contact/instruction values. The correction path removes exactly
+one renderer-owned field prefix before restoring typed context; it does not
+strip repeated prefixes or arbitrary cell contents. The approval service rejects
+old receipts and nonzero introduced/unrelated outcome counters.
+When one source-owned negative case intentionally contains two independently
+reviewed features, it must declare the additional feature explicitly. Only a
+matching rule actually applied in that case can change its target finding.
+Every rule still needs its own measured improvement and protected controls.
 The reviewed-case registry marks ZIP+4 as fixed in the base engine since 0.20.2;
 the learner stops requesting that override while the native gate retains all of
 its SSN contrastive controls.
+Typed database page/space IDs are handled by the base engine in 0.20.4.
+Separate Markdown reference cases can still qualify the reviewed page-ID
+correction. The gate counts an improvement only where a base-engine finding
+actually changes; a fixed database case cannot earn improvement credit.
 
 On the Docker host, `python tools/corrections_admin.py audit` reads the actual
 scanner catalogue outcomes, learner state and correction approval. It performs

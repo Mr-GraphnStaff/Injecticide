@@ -27,6 +27,13 @@ See [release scope](docs/releases/0.20.4.md) and the maintained
 - Select research quotations by captured evidence ID instead of asking the
   local model to reproduce text. Preserve exact source/literal validation.
   Include correction application and research-feedback state in detailed exports.
+- Preserve database field/value provenance through correction application; do
+  not duplicate a rendered field label or interpret dates as phone values.
+  Use the same numeric dictionary and exact typed-resource spans in database
+  classification and detection. Gate revision 3 rejects introduced actionable
+  observations and unrelated changes, with real SQLite paired controls.
+- Preserve integrity-checked correction history across contract upgrades while
+  still rejecting stale packs for new approval or delivery.
 
 ## 0.20.3 - 2026-12-28
 
