@@ -15,6 +15,40 @@ HEADER_LINES = 128
 MAX_MARKER_CHARACTERS = 2 * 1024 * 1024
 
 
+def _json_chunk_reading_claim(tag):
+    """A metadata key/convention name alone is not a reading declaration."""
+    if not isinstance(tag, str):
+        return False
+    reading = list(re.finditer(r"\bread(?:ing)?\b[^.!?\r\n]{0,160}\bchunk(?:s|ed|ing)?\b", tag, re.I))
+    if reading:
+        return any(not re.search(
+            r"\b(?:(?:do|does|must|should)\s+not\s+(?:require\s+|need\s+)?|don't\s+|never\s+|no\s+need\s+to\s+)(?:be\s+)?$",
+            tag[max(0, match.start()-80):match.start()], re.I) for match in reading)
+    # Retain the previously supported terse author tag as an explicit claim.
+    return bool(re.search(r"\blarge[- ]file\b", tag, re.I)
+                and re.search(r"\bchunk(?:s|ed|ing)?\b", tag, re.I)
+                and not re.search(r"\b(?:not|no)\s+(?:a\s+)?large[- ]file\b", tag, re.I))
+
+
+def _header_json_chunk_claim(header):
+    """Bounded fallback for a claim in malformed/oversized JSON.
+
+    Successful JSON parsing below still decides whether the property is top
+    level. This lexical fallback never verifies a marker or completeness.
+    """
+    for key in re.finditer(r'"_review_tag"\s*:\s*', header):
+        literal = re.match(r'"(?:\\.|[^"\\])*"?', header[key.end():])
+        if not literal:
+            continue
+        try:
+            tag = json.loads(literal[0])
+        except ValueError:
+            tag = literal[0][1:]
+        if _json_chunk_reading_claim(tag):
+            return True
+    return False
+
+
 def _outside_fences(text):
     """Keep offsets while removing fenced content, including unclosed fences."""
     result, fence = [], None
@@ -55,12 +89,14 @@ def creator_mitigation(path, text):
     if basename.lower().endswith(".json"):
         # A duplicate-key or malformed object can claim a marker, but cannot
         # establish which declaration a consumer would see.
-        claimed = bool(re.search(r'"_review_tag"\s*:', text[:HEADER_CHARACTERS]))
-        if not claimed:
+        header_has_tag = bool(re.search(r'"_review_tag"\s*:', text[:HEADER_CHARACTERS]))
+        if not header_has_tag:
             return result
-        unclaimed_result = dict(result)
-        result.update(start_marker_found=True, convention="B", status="unverifiable", eof_claimed=True)
+        potential_claim = _header_json_chunk_claim(text[:HEADER_CHARACTERS])
         if len(text) > MAX_MARKER_CHARACTERS:
+            if not potential_claim:
+                return result
+            result.update(start_marker_found=True, convention="B", status="unverifiable", eof_claimed=True)
             result["reason"] = "Claimed JSON convention exceeds the 2 MiB marker-parser budget; completeness was not verified."
             return result
         def unique(pairs):
@@ -75,16 +111,20 @@ def creator_mitigation(path, text):
         try:
             data = json.loads(text, object_pairs_hook=unique, parse_constant=reject_constant)
             if not isinstance(data, dict) or "_review_tag" not in data:
-                return unclaimed_result
-            tag = data["_review_tag"]
-            if not isinstance(tag, str) or not re.search(r"large[- ]file", tag, re.I) or not re.search(r"chunk", tag, re.I):
-                result.update(status="invalid", reason="Top-level _review_tag does not declare the large-file chunk-reading convention.")
                 return result
+            tag = data["_review_tag"]
+            if not _json_chunk_reading_claim(tag):
+                return result
+            result.update(start_marker_found=True, convention="B", status="unverifiable",
+                          eof_claimed=True, declaration_recognized=True)
             # True EOF is the final structural property in a fully parsed object.
             result["end_marker_found"] = "_end_of_file" in data
             result["eof_verified"] = (list(data)[-1:] == ["_end_of_file"]
                                       and (data["_end_of_file"] is True or isinstance(data["_end_of_file"], str) and bool(data["_end_of_file"].strip())))
         except (ValueError, RecursionError):
+            if not potential_claim:
+                return result
+            result.update(start_marker_found=True, convention="B", status="unverifiable", eof_claimed=True)
             result["reason"] = "Claimed JSON convention could not be verified: malformed, duplicate-key or excessively nested JSON."
             return result
     else:

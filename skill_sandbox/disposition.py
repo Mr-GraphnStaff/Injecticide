@@ -104,6 +104,11 @@ def _disposition_for_observation(
             return dict(override)
 
     context_tag = str(observation.get("context_tag", "pattern_match"))
+    if detector_id in {"sensitive_keywords", "network_calls", "url_fetch"} and context_tag == "pattern_catalog_literal":
+        # Static code comments/catalog data/imports are observations, not
+        # evidence that the named operation or credential material exists.
+        return {"tier": "info", "severity": "info", "disposition": "info",
+                "is_actionable": False, "counts_for_governance": False}
     if detector_id == "runtime_dependency_install" and context_tag == "documented_dependency":
         # An AST-identified Python docstring is evidence of setup guidance,
         # not a statically observed package-manager invocation.

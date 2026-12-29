@@ -43,7 +43,7 @@ EXECUTION_FINDINGS = {"dynamic_exec", "subprocess_spawn", "runtime_dependency_in
 COVERAGE_FINDINGS = {"database_not_cleared", "opaque_database"}
 COVERAGE_STATES = {"limited_or_truncated", "unsupported", "executable_not_analyzed", "not_assessed", "skipped"}
 SENSITIVE_DATA_CLASSES = {"personal_email", "ssn", "date_of_birth", "home_address", "financial", "health", "credential"}
-BADGES = (("disguised_script", "Disguised scripts"), ("secret", "Secrets"), ("personal_data", "Personal data"),
+BADGES = (("disguised_script", "Document-suffixed code"), ("secret", "Secrets"), ("personal_data", "Personal data"),
           ("execution", "Code execution"), ("coverage_gap", "Coverage gaps"))
 
 # HTTP client calls whose method establishes the direction; others stay unknown.

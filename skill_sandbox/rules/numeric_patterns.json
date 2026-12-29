@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "patterns": [
+    {
+      "id": "email_candidate",
+      "detector_id": "pii_email_address",
+      "pattern": "\\b[A-Z0-9._%+-]+@(?!example\\.com\\b)[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+      "flags": ["IGNORECASE"],
+      "purpose": "Recognize email-address-shaped contact candidates using the existing local lexical rule.",
+      "validation_scope": "Candidate syntax only, not complete email-standard validation, mailbox existence, identity, public availability, consent, or a legal determination. Sources explain identifier sensitivity; they do not prescribe this regex.",
+      "known_exclusions": ["The existing example.com sample-domain exclusion remains in the regex.", "Role-style aliases retain separate informational context; individual or unknown contacts retain disclosure review."],
+      "sources": ["https://www.dol.gov/general/ppii"]
+    },
+    {
+      "id": "phone_candidate",
+      "detector_id": "pii_phone_number",
+      "pattern": "\\b(?:\\+?1[-.\\s]?)?(?:\\(?[2-9]\\d{2}\\)?[-.\\s]?)[2-9]\\d{2}[-.\\s]?\\d{4}\\b",
+      "flags": [],
+      "purpose": "Recognize the existing North-American-style telephone-number candidate shape.",
+      "validation_scope": "Local NANP-style format candidate using NXX-NXX-XXXX groups with N from 2 through 9, informed by NANPA guidance. International numbering coverage, assignment, subscriber ownership, identity, disclosure authorization and legality are not established; the sources do not prescribe this exact regex.",
+      "known_exclusions": ["Exact typed page/space/homepage resource-value spans remain excluded by sensitive_data.py.", "Parser-proven Office resource identifiers remain excluded by exact source span; adjacent contact values remain inspected."],
+      "sources": ["https://www.dol.gov/general/ppii", "https://nanpa.com/about"]
+    },
+    {
+      "id": "ssn_candidate",
+      "detector_id": "pii_ssn",
+      "pattern": "\\b(?:(?!000|666|9\\d\\d)\\d{3}-(?!00)\\d{2}-(?!0000)\\d{4}|(?!000|666|9\\d\\d)\\d{3} (?!00)\\d{2} (?!0000)\\d{4}|(?!000|666|9\\d\\d)\\d{3}(?!00)\\d{2}(?!0000)\\d{4})\\b",
+      "flags": [],
+      "purpose": "Recognize the existing three-two-four-group or contiguous-nine-digit Social Security number candidate shapes.",
+      "validation_scope": "Local lexical format and group exclusions informed by SSA guidance. A candidate passing these filters does not establish issuance, a person's identity, ownership, consent, or legality; the sources do not prescribe this exact regex.",
+      "known_exclusions": ["Existing 000/666/9xx first-group, 00 middle-group and 0000 final-group exclusions remain unchanged.", "ZIP+4 five-four grouping is not an SSN shape.", "Exact typed resource and parser-proven Office identifier spans remain excluded in sensitive_data.py."],
+      "sources": ["https://www.dol.gov/general/ppii", "https://www.ssa.gov/employer/randomizationfaqs.html", "https://secure.ssa.gov/apps10/poms.nsf/lnx/0110201035"]
+    },
+    {
+      "id": "date_of_birth_candidate",
+      "detector_id": "pii_date_of_birth",
+      "pattern": "\\b(?:dob|date\\s+of\\s+birth|birth\\s+date)\\b[:\\s-]{0,10}(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}/\\d{2,4})",
+      "flags": ["IGNORECASE"],
+      "purpose": "Recognize an explicit birth-date field label followed by an existing supported date shape.",
+      "validation_scope": "Labeled date-shape candidate only. Calendar validity, the person's actual birth date, identity, and disclosure authorization are unverified. Sources explain identifier sensitivity; they do not prescribe this regex.",
+      "known_exclusions": ["An unlabeled ordinary document date does not satisfy this pattern."],
+      "sources": ["https://www.dol.gov/general/ppii"]
+    },
+    {
+      "id": "medical_record_number_candidate",
+      "detector_id": "phi_medical_record_number",
+      "pattern": "\\b(?:mrn|medical\\s+record\\s+number)\\b[:\\s#-]{0,10}[A-Z0-9-]{6,}",
+      "flags": ["IGNORECASE"],
+      "purpose": "Recognize the existing explicit medical-record-number label and identifier shape.",
+      "validation_scope": "Labeled candidate only, not institution-specific record validation, patient identification, HIPAA compliance, consent, or any legal determination. Sources explain identifier sensitivity; they do not prescribe this regex.",
+      "known_exclusions": ["An unlabeled alphanumeric resource identifier does not satisfy this pattern."],
+      "sources": ["https://www.hhs.gov/hipaa/for-professionals/privacy/special-topics/de-identification/index.html"]
+    },
+    {
+      "id": "account_identifier_candidate",
+      "detector_id": "pii_account_identifier",
+      "pattern": "\\b(?:account[ _-]?(?:id|guid)|atlassian[ _-]?(?:account[ _-]?)?(?:id|guid)|user[ _-]?(?:id|guid))\\b[^\\n]{0,60}?\\b(?:[a-f0-9]{6,}:)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\b",
+      "flags": ["IGNORECASE"],
+      "purpose": "Recognize the existing account/user identifier label near a UUID-shaped value.",
+      "validation_scope": "Labeled UUID-shape candidate only. Account existence, the identified entity, public availability and disclosure authorization are unverified. Sources explain identifier sensitivity; they do not prescribe this regex.",
+      "known_exclusions": ["An unlabeled UUID by itself does not satisfy this pattern.", "The existing 60-character, same-line label-to-identifier bound remains unchanged."],
+      "sources": ["https://www.dol.gov/general/ppii"]
+    }
+  ]
+}

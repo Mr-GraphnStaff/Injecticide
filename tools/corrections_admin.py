@@ -62,23 +62,27 @@ def container_cli(container, module, *arguments, input_bytes=None, timeout=120):
     return parse_json(execute(argv, input_bytes=input_bytes, timeout=timeout))
 
 
-def release_identity():
-    raw = execute(["docker", "inspect", "--format", INSPECT_FORMAT, MCP, SANDBOX])
+def release_identity(*, include_learner=False):
+    containers = [MCP, SANDBOX, RESEARCH] if include_learner else [MCP, SANDBOX]
+    expected_images = ["injecticide-research-mcp", "injecticide-skill-sandbox"]
+    if include_learner:
+        expected_images.append("injecticide-research-mcp")
+    raw = execute(["docker", "inspect", "--format", INSPECT_FORMAT, *containers])
     rows = [parse_json(line) for line in raw.splitlines() if line.strip()]
-    if len(rows) != 2 or any(not isinstance(row, dict) or row.get("running") is not True
+    if len(rows) != len(containers) or any(not isinstance(row, dict) or row.get("running") is not True
                              or not isinstance(row.get("id"), str)
                              or not re.fullmatch(r"[a-f0-9]{64}", row["id"])
                              or not isinstance(row.get("image"), str) for row in rows):
         raise RuntimeError("Both release containers must be running")
     tags = []
-    for row, expected in zip(rows, ("injecticide-research-mcp", "injecticide-skill-sandbox")):
+    for row, expected in zip(rows, expected_images):
         name, separator, tag = row["image"].rpartition(":")
         if (separator != ":" or name != expected
                 or not re.fullmatch(r"[a-f0-9]{12,40}", tag)
                 or tag.lower() in {"local", "latest", "dev", "test"}):
             raise RuntimeError("Expected explicit release image tags")
         tags.append(tag)
-    if tags[0] != tags[1]:
+    if len(set(tags)) != 1:
         raise RuntimeError("Scanner and research release tags differ")
     return rows
 
@@ -106,10 +110,45 @@ def approve(sha):
                          input_bytes=canonical(receipt))
 
 
+def audit():
+    """Read back the real scanner, learner and approval states without inference."""
+    identity = release_identity(include_learner=True)
+    # The gate returns a valid audit even on regression failure (exit 1).
+    # Use its CLI success form for content-free inspection of all failed cases.
+    regression = container_cli(SANDBOX, "correction_gate", "--audit-status", timeout=600)
+    approval = container_cli(MCP, "research_mcp.correction_store", "status")
+    learner = container_cli(RESEARCH, "research_mcp.correction_learning", "--status")
+    worker = container_cli(RESEARCH, "research_mcp.research_worker", "--status")
+    if release_identity(include_learner=True) != identity:
+        raise RuntimeError("Release containers changed during audit")
+    active = approval.get("active_state")
+    if active == "active" and approval.get("active_scanner_source_sha256") != regression.get("scanner_source_sha256"):
+        active = "stale"
+    passed = regression.get("passed") is True
+    compatible = (regression.get("schema") == "injecticide.regression-audit/v1"
+                  and approval.get("schema") == "injecticide.correction-status/v1"
+                  and learner.get("schema") == "injecticide.correction-learning-status/v1"
+                  and worker.get("schema") == "injecticide.research-worker-status/v1"
+                  and isinstance(regression.get("scanner_version"), str)
+                  and regression["scanner_version"] == approval.get("scanner_version") == learner.get("scanner_version") == worker.get("scanner_version")
+                  and isinstance(regression.get("contract_sha256"), str)
+                  and regression["contract_sha256"] == approval.get("contract_sha256") == learner.get("contract_sha256"))
+    status = ("release_components_mismatch" if not compatible else "engine_change_required" if not passed
+              else "research_worker_unhealthy" if worker.get("healthy") is not True
+              else "correction_revalidation_required" if active == "stale" else "base_engine_verified")
+    return {"schema":"injecticide.learning-audit/v1", "passed":status == "base_engine_verified",
+            "status":status,
+            "regressions":regression, "approval":dict(approval, effective_state=active), "learner":learner,
+            "research_worker":worker,
+            "model_called":False, "automatic_engine_updates":False,
+            "scope":"Base-engine regression outcomes, finite learner capability and current approval are separate checks. Statistics are not reviewed false-positive labels."}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
+    sub.add_parser("audit")
     record = sub.add_parser("record")
     record.add_argument("--case", required=True)
     sub.add_parser("research")
@@ -128,6 +167,8 @@ def main(argv=None):
             raise ValueError("Expected a nonnegative revision")
         if args.command == "approve":
             result = approve(args.sha)
+        elif args.command == "audit":
+            result = audit()
         elif args.command == "record":
             result = container_cli(WEB, "research_mcp.correction_feedback", "record", "--case", args.case)
         elif args.command == "research":
@@ -140,7 +181,7 @@ def main(argv=None):
         else:
             result = container_cli(MCP, "research_mcp.correction_store", "list")
         print(canonical(result).decode("utf-8"))
-        return 0
+        return 1 if args.command == "audit" and result.get("status") != "base_engine_verified" else 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, subprocess.TimeoutExpired,
             RecursionError) as error:
         print(json.dumps({"error": type(error).__name__, "status": "not_completed"}), file=sys.stderr)

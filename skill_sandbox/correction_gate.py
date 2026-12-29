@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import sys
+from pathlib import Path
 from datetime import datetime, timezone
 
 if __package__:
@@ -19,6 +20,7 @@ else:
 RECEIPT_SCHEMA = "injecticide.correction-gate.v1"
 GATE_REVISION = 2
 MAX_PACK_BYTES = 65536
+REGRESSION_PATH = Path(__file__).parent / "rules" / "false_positive_cases.json"
 
 
 def canonical(value):
@@ -146,11 +148,73 @@ def run_gate(pack, scanner=None):
             "protected_losses": losses, "cases": cases}
 
 
+def run_regression_audit():
+    """Exercise trusted paired cases through intake; never install exemptions.
+
+    This deliberately uses the base scanner, independently of learned packs.
+    A new error outside the finite correction grammar needs an engine change;
+    another model/research cycle cannot be reported as having resolved it.
+    """
+    with REGRESSION_PATH.open("rb") as stream:
+        raw = stream.read(131073)
+    if len(raw) > 131072:
+        raise ValueError("Regression catalogue budget")
+    catalogue = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    if (not isinstance(catalogue, dict) or set(catalogue) != {"schema", "revision", "scope", "cases"}
+            or catalogue["schema"] != "injecticide.false-positive-regressions/v1"
+            or not isinstance(catalogue["cases"], list) or not 1 <= len(catalogue["cases"]) <= 128):
+        raise ValueError("Invalid regression catalogue")
+    groups, detectors, ids = {}, {}, set()
+    for case in catalogue["cases"]:
+        fields = {"id", "group", "detector", "path", "expected", "text", "reason"}
+        if (not isinstance(case, dict) or not fields <= set(case) <= fields | {"required_tier"}
+                or any(not isinstance(value, str) for value in case.values())
+                or not re.fullmatch(r"[a-z0-9_-]{1,80}", case["id"]) or case["id"] in ids
+                or case["expected"] not in {"actionable", "not_actionable"}
+                or len(case["text"]) > 16384
+                or ("required_tier" in case and (case["required_tier"] != "block" or case["expected"] != "actionable"))):
+            raise ValueError("Invalid regression case")
+        ids.add(case["id"])
+        groups.setdefault(case["group"], set()).add(case["expected"])
+        detectors.setdefault(case["group"], set()).add(case["detector"])
+    if any(labels != {"actionable", "not_actionable"} for labels in groups.values()):
+        raise ValueError("Each regression group requires a protected positive control")
+    if any(len(values) != 1 for values in detectors.values()):
+        raise ValueError("Paired regression controls must target the same detector")
+    before = scanner_metadata()
+    results = []
+    for case in catalogue["cases"]:
+        findings, _ = _native_findings(case, None)
+        actual = "actionable" if case["detector"] in _actionable_ids(findings) else "not_actionable"
+        tiers = sorted({finding.get("tier", "unknown") for finding in findings if finding.get("id") == case["detector"]})
+        results.append({"id": case["id"], "group": case["group"], "detector": case["detector"],
+                        "expected": case["expected"], "actual": actual, "tiers":tiers,
+                        "required_tier":case.get("required_tier"),
+                        "passed": actual == case["expected"] and ("required_tier" not in case or case["required_tier"] in tiers)})
+    after = scanner_metadata()
+    with REGRESSION_PATH.open("rb") as stream:
+        stable = before == after and stream.read(131073) == raw
+    passed = stable and all(row["passed"] for row in results)
+    return {"schema": "injecticide.regression-audit/v1", "passed": passed,
+            "contract_sha256": contract_digest(),
+            "status": "base_engine_verified" if passed else "engine_change_required",
+            "catalogue_sha256": hashlib.sha256(raw).hexdigest(), "catalogue_revision": catalogue["revision"],
+            "scanner_version": after["scanner_version"], "scanner_source_sha256": after["engine_source_sha256"],
+            "negative_cases": sum(case["expected"] == "not_actionable" for case in catalogue["cases"]),
+            "protected_cases": sum(case["expected"] == "actionable" for case in catalogue["cases"]),
+            "automatic_engine_updates": False, "private_content_retained": False, "cases": results}
+
+
 def main():
     try:
-        receipt = run_gate(read_pack(sys.stdin.buffer))
+        if sys.argv[1:] in (["--audit"], ["--audit-status"]):
+            receipt = run_regression_audit()
+        elif sys.argv[1:]:
+            raise ValueError("Unsupported gate arguments")
+        else:
+            receipt = run_gate(read_pack(sys.stdin.buffer))
         print(canonical(receipt).decode("utf-8"))
-        return 0 if receipt["passed"] else 1
+        return 0 if receipt["passed"] or sys.argv[1:] == ["--audit-status"] else 1
     except (ValueError, TypeError, KeyError, OSError, RecursionError) as error:
         # Never echo a submitted pack, source excerpt, or exception message.
         print(json.dumps({"error": type(error).__name__, "passed": False}), file=sys.stderr)

@@ -123,6 +123,11 @@ def build_finding(
     if detector_id == "dynamic_exec" and observations and all(item.get("context_tag") == "prose_mention" for item in observations):
         action_state = "mentioned"
 
+    reference_contexts = {"pattern_catalog_literal", "prose_mention", "documented_dependency"}
+    if severity == "info" and observations and all(item.get("context_tag") in reference_contexts for item in observations):
+        finding_category = "technical_reference"
+        action_state = "mentioned"
+
     protective_only = bool(observations) and all(item.get("context_tag") in {"protective_language", "negated_or_defined"} for item in observations)
     if protective_only and detector_id in {"sensitive_topic", "secret_exfiltration", "system_exfiltration"}:
         action_state = "protective_guidance"
@@ -143,7 +148,9 @@ def build_finding(
     if ambiguous_evidence and detector_id in {"secret_exfiltration", "system_exfiltration"}:
         action_state = "intent_unverified"
     description = str(rule["description"])
-    if descriptive_only:
+    if severity == "info" and observations and all(item.get("context_tag") in reference_contexts for item in observations):
+        description = "Technical reference, documented setup, comment or literal pattern; operative use is not established by these observations."
+    elif descriptive_only:
         description = "Describes a security risk or documented adversary behavior; this text is not an operative disclosure request. Runtime behavior remains unverified."
     elif ambiguous_evidence:
         description = "Disclosure-related language is present, but an operative request is not established by the recognized syntax. Review the context."

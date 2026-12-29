@@ -141,7 +141,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 120s
     healthcheck:
-      test: ["CMD", "python", "-c", "from pathlib import Path; assert Path('/data/research-worker.sqlite3').is_file()"]
+      test: ["CMD", "python", "-m", "research_mcp.research_worker", "--healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3

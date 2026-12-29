@@ -29,6 +29,9 @@ Injecticide is a prompt and skill-injection stress-testing toolkit for assessing
   verification and runtime limits. For submission decisions, see
   [reviewing a plugin submission](docs/submission-review.md), which separates
   security findings, organization approvals and incomplete inspections.
+- **Maintained regex and false-positive process**: Consumed numeric-pattern
+  dictionary, paired actual-scanner regression catalogue and correction-learning
+  audit. See [scope, exclusions and delivery](docs/regex-and-false-positives.md).
 - **Research MCP (0.3.0)**: Recurring approved-source discovery, versioned
   research snapshots and queries for standards and vendor skills/plugins/projects.
   See [setup, tools and coverage limits](research_mcp/README.md). Collected research

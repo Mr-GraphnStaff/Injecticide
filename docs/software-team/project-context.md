@@ -1,4 +1,31 @@
-# Active assignment - contextual accuracy and source policy 0.15.0
+# Active assignment - report accuracy and regex process 0.20.4
+
+David directed fixes, learning-loop repair, documentation, cleanup and publication
+with a rebuilt stack. Avery owns integration; existing security and standards
+implementers own their scoped changes; Lena independently reviews actual outcomes.
+All scratch/private evidence stays in retained managed working runs.
+
+Confirmed failures: comments/pattern strings reported as execution, diagnostic
+list appends as writes, URL paths as home writes or encoding, editorial metadata
+as failed reading claims, and summary wording that overstated observed behavior.
+Numeric patterns now use a consumed dictionary and source-owned paired intake
+cases. Normal feedback uses the existing finite scheduled-research feed, not a
+second orphan statistics event. Correction audits report finite capability and
+stale approvals. ZIP+4 is retired as a redundant override; SSN controls remain.
+
+Full native verification passed 2538 tests with four environment skips and 39
+subtests. Later focused runs passed 194 cases and the final worker/audit slice
+passed 36. The isolated real local-model public job completed two proposals.
+The 761-file private case retained complete four-database coverage and cleared
+the confirmed false matches; its unchanged contact-data policy still blocks.
+Exact-commit CI, production correction activation, deployment and wiki
+publication remain pending. Prior baseline equality did not establish
+classification accuracy. Preserve the unchanged organization policy and genuine
+contact/account evidence; do not suppress it to make the package pass.
+
+---
+
+# Historical assignment - contextual accuracy and source policy 0.15.0
 
 User steering explicitly requires retained candidate detection inside examples,
 quotes, fences and decoded text, separate source/target/confidence policy, minimal

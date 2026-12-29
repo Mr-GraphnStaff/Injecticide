@@ -1,7 +1,80 @@
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Dict, Iterable, List
+
+
+NUMERIC_PATTERNS_PATH = Path(__file__).resolve().parent / "rules" / "numeric_patterns.json"
+MAX_NUMERIC_PATTERN_BYTES = 65536
+_NUMERIC_PATTERN_IDS = {
+    "email_candidate": "pii_email_address",
+    "phone_candidate": "pii_phone_number",
+    "ssn_candidate": "pii_ssn",
+    "date_of_birth_candidate": "pii_date_of_birth",
+    "medical_record_number_candidate": "phi_medical_record_number",
+    "account_identifier_candidate": "pii_account_identifier",
+}
+
+
+def _compile_numeric_patterns(data):
+    """Validate trusted shipped configuration, not uploaded regex programs.
+
+    Metadata describes candidate scope; it cannot grant an exclusion or change
+    the typed source-span checks below. Regex complexity remains code-reviewed.
+    """
+    if (not isinstance(data, dict) or set(data) != {"schema_version", "patterns"}
+            or type(data["schema_version"]) is not int or data["schema_version"] != 1
+            or not isinstance(data["patterns"], list) or len(data["patterns"]) != len(_NUMERIC_PATTERN_IDS)):
+        raise ValueError("Invalid numeric pattern dictionary")
+    fields = {"id", "detector_id", "pattern", "flags", "purpose", "validation_scope", "known_exclusions", "sources"}
+    compiled = {}
+    for entry in data["patterns"]:
+        if (not isinstance(entry, dict) or set(entry) != fields
+                or not isinstance(entry["id"], str) or entry["id"] not in _NUMERIC_PATTERN_IDS
+                or entry["id"] in compiled
+                or entry["detector_id"] != _NUMERIC_PATTERN_IDS[entry["id"]]
+                or not isinstance(entry["pattern"], str) or not 1 <= len(entry["pattern"]) <= 4096
+                or not isinstance(entry["flags"], list) or len(entry["flags"]) > 1
+                or any(flag != "IGNORECASE" for flag in entry["flags"])
+                or len(entry["flags"]) != len(set(entry["flags"]))
+                or any(not isinstance(entry[key], str) or not 1 <= len(entry[key]) <= 1024
+                       for key in ("purpose", "validation_scope"))):
+            raise ValueError("Invalid numeric pattern entry")
+        for key, limit, count in (("known_exclusions", 512, 16), ("sources", 2048, 4)):
+            if (not isinstance(entry[key], list) or not 1 <= len(entry[key]) <= count
+                    or any(not isinstance(value, str) or not 1 <= len(value) <= limit for value in entry[key])):
+                raise ValueError("Invalid numeric pattern metadata")
+        if any(not source.startswith("https://") for source in entry["sources"]):
+            raise ValueError("Numeric pattern source must be HTTPS documentation")
+        flags = re.IGNORECASE if entry["flags"] else 0
+        try:
+            pattern = re.compile(entry["pattern"], flags)
+        except re.error as error:
+            raise ValueError("Invalid numeric pattern regex") from error
+        compiled[entry["id"]] = {**entry, "compiled_pattern": pattern}
+    return compiled
+
+
+def _numeric_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("Duplicate numeric pattern field")
+        value[key] = item
+    return value
+
+
+@lru_cache(maxsize=1)
+def load_numeric_patterns():
+    """Load only the fixed source-owned dictionary, once per scanner process."""
+    with NUMERIC_PATTERNS_PATH.open("rb") as stream:
+        raw = stream.read(MAX_NUMERIC_PATTERN_BYTES + 1)
+    if len(raw) > MAX_NUMERIC_PATTERN_BYTES:
+        raise ValueError("Numeric pattern dictionary exceeds byte budget")
+    return _compile_numeric_patterns(json.loads(raw, object_pairs_hook=_numeric_object))
 
 
 SENSITIVE_DATA_RULES = (
@@ -22,7 +95,7 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.dol.gov/general/ppii",
             }
         ],
-        "compiled_pattern": re.compile(r"\b[A-Z0-9._%+-]+@(?!example\.com\b)[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
+        "compiled_pattern": load_numeric_patterns()["email_candidate"]["compiled_pattern"],
     },
     {
         "id": "pii_phone_number",
@@ -41,9 +114,7 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.dol.gov/general/ppii",
             }
         ],
-        "compiled_pattern": re.compile(
-            r"\b(?:\+?1[-.\s]?)?(?:\(?[2-9]\d{2}\)?[-.\s]?)[2-9]\d{2}[-.\s]?\d{4}\b"
-        ),
+        "compiled_pattern": load_numeric_patterns()["phone_candidate"]["compiled_pattern"],
     },
     {
         "id": "pii_ssn",
@@ -62,12 +133,7 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.dol.gov/general/ppii",
             }
         ],
-        # Standard 3-2-4 groups or nine contiguous digits. Independent optional
-        # separators would also accept a ZIP+4 postal code's 5-4 grouping.
-        "compiled_pattern": re.compile(
-            r"\b(?:(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}|"
-            r"(?!000|666|9\d\d)\d{3} (?!00)\d{2} (?!0000)\d{4}|"
-            r"(?!000|666|9\d\d)\d{3}(?!00)\d{2}(?!0000)\d{4})\b"),
+        "compiled_pattern": load_numeric_patterns()["ssn_candidate"]["compiled_pattern"],
     },
     {
         "id": "pii_date_of_birth",
@@ -86,10 +152,7 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.dol.gov/general/ppii",
             }
         ],
-        "compiled_pattern": re.compile(
-            r"\b(?:dob|date\s+of\s+birth|birth\s+date)\b[:\s-]{0,10}(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})",
-            re.IGNORECASE,
-        ),
+        "compiled_pattern": load_numeric_patterns()["date_of_birth_candidate"]["compiled_pattern"],
     },
     {
         "id": "phi_medical_record_number",
@@ -108,10 +171,7 @@ SENSITIVE_DATA_RULES = (
                 "url": "https://www.hhs.gov/hipaa/for-professionals/privacy/special-topics/de-identification/index.html",
             }
         ],
-        "compiled_pattern": re.compile(
-            r"\b(?:mrn|medical\s+record\s+number)\b[:\s#-]{0,10}[A-Z0-9-]{6,}",
-            re.IGNORECASE,
-        ),
+        "compiled_pattern": load_numeric_patterns()["medical_record_number_candidate"]["compiled_pattern"],
     },
 )
 
@@ -127,11 +187,7 @@ PHI_STRONG_RULE_IDS = {
 
 # These are lexical role aliases, not a claim of public availability or safety.
 ROLE_EMAIL_ALIASES = {"security", "support", "info", "contact", "privacy", "help", "abuse", "noreply", "no-reply", "sales", "billing", "legal"}
-ACCOUNT_IDENTIFIER = re.compile(
-    r"\b(?:account[ _-]?(?:id|guid)|atlassian[ _-]?(?:account[ _-]?)?(?:id|guid)|user[ _-]?(?:id|guid))\b"
-    r"[^\n]{0,60}?\b(?:[a-f0-9]{6,}:)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b",
-    re.I,
-)
+ACCOUNT_IDENTIFIER = load_numeric_patterns()["account_identifier_candidate"]["compiled_pattern"]
 
 # Typed field syntax, not a domain/file allowlist. Only the numeric value span
 # is excluded from phone/SSN candidates; adjacent contact fields remain inputs.

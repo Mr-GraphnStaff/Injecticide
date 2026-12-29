@@ -54,7 +54,7 @@ from skill_sandbox.nested_archives import ArchiveFileLimitError
 from skill_sandbox.org_policy import policy_preflight, MAX_POLICY_CHARS
 
 from webapp.scan_jobs import ScanJobs
-from webapp.scan_feedback import submit_feedback, submit_scan_error
+from webapp.scan_feedback import submit_scan_error
 from webapp.correction_client import fetch_approved_corrections
 from research_mcp.research_signals import publish_signal
 
@@ -620,8 +620,15 @@ def _execute_skill_scan(data, filename, content_type, target_runtime, evidence, 
         result["scan_request_id"] = request_id
         result["scan_diagnostics"] = {"stage": "completed",
             "elapsed_ms": round((time.monotonic() - started) * 1000), "payload_logged": False}
-        result["research_feedback"] = submit_feedback(result, request_id)
         result["research_signals"] = publish_signal(result, request_id)
+        # The headless worker consumes finite signals. The legacy MCP statistics
+        # queue has no inference consumer; do not enqueue a second orphan event
+        # or imply that counts are reviewed false-positive labels.
+        signal_status = result["research_signals"].get("status", "unavailable")
+        result["research_feedback"] = {"schema":"injecticide.scan-feedback.v1",
+            "status":"signal_queued" if signal_status == "queued" else signal_status,
+            "transport":"scheduled_research_signals", "reviewed_label":False,
+            "content_retained":False, "model_called":False}
         return 200, jsonable_encoder(result)
     except requests.RequestException as exc:
         return fail(502, "Skill sandbox unavailable or timed out.", "sandbox", type(exc).__name__)
