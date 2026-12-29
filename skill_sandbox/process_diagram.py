@@ -692,7 +692,7 @@ def _playground_map(graph, documented, files, entries, lookup, evidence_edges, c
                            if isinstance(f, dict) and isinstance(f.get("id"), str)))}
                       for key, item in components.items()],
             "edges": [{"id": "cr" + str(index), "source": full_ids[source],
-                       "target": full_ids[target], **flags,
+                       "target": full_ids[target], "untrusted": flags["untrusted"], "write": flags["write"],
                        "evidence": relationship_evidence(source, target)}
                       for index, ((source, target), flags) in enumerate(relations.items())],
         })
