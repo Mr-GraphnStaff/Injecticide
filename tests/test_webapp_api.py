@@ -85,6 +85,9 @@ def test_get_build_info_includes_display_version():
     assert build["display_version"]
     assert "git_commit" in build
     assert build["asset_version"]
+    response = TestClient(app).get("/")
+    assert response.status_code == 200
+    assert f'/static/pages/MapPng.js?v={build["asset_version"]}' in response.text
 
 
 def test_scan_api_allows_binary_reference_db_upload():
