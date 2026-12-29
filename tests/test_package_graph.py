@@ -95,6 +95,76 @@ def test_source_and_edge_budgets_are_explicit(monkeypatch):
     assert "source_characters" in {limit["kind"] for limit in result["limits"]}
 
 
+def test_full_761_member_inventory_resolves_late_target_and_more_than_2000_edges():
+    files = {"SKILL.md": "\n".join(f"[reference](docs/item{n % 760}.md)" for n in range(2100))}
+    files.update({f"docs/item{n}.md": "" for n in range(760)})
+    result = graph(files)
+    assert len(result["nodes"]) == 761
+    assert len(result["edges"]) > 2000
+    assert any(edge["target"] == "docs/item759.md" and edge["status"] == "resolved" for edge in result["edges"])
+    assert not result["limits"]
+    assert result["inspection_budget"]["sources_inspected"] == 761
+
+
+def test_aggregate_over_four_million_and_single_source_over_one_million_are_inspected():
+    # Keep lines within their independent syntax limit. The final reference
+    # follows both the old per-source and old aggregate projection boundaries.
+    filler = ("ordinary prose " * 100 + "\n") * 650
+    files = {f"source{n}.md": filler for n in range(4)}
+    files["source4.md"] = filler * 2 + "\n[late](target.md)"
+    files["target.md"] = ""
+    result = graph(files)
+    assert sum(len(text) for text in files.values()) > 4 * 1024 * 1024
+    assert len(files["source4.md"]) > 1024 * 1024
+    assert any(edge["source"] == "source4.md" and edge["target"] == "target.md" and edge["status"] == "resolved"
+               for edge in result["edges"])
+    assert not result["limits"]
+    assert result["inspection_budget"]["source_characters_inspected"] == sum(map(len, files.values()))
+
+
+def test_exact_edge_capacity_ignores_duplicates_and_external_references(monkeypatch):
+    monkeypatch.setattr(package_graph, "MAX_EDGES", 1)
+    instance = package_graph._Graph([{"path": "SKILL.md"}, {"path": "target.md"}])
+    instance.reference("SKILL.md", "target.md", 1, "markdown_link")
+    instance.reference("SKILL.md", "target.md", 1, "markdown_link")
+    instance.reference("SKILL.md", "https://example.test/", 2, "markdown_link")
+    assert len(instance.edges) == 1
+    assert len(instance.external) == 1
+    assert not instance.limits
+    instance.reference("SKILL.md", "other.md", 3, "markdown_link")
+    assert {limit["kind"] for limit in instance.limits} == {"edge_count"}
+
+
+def test_malformed_edges_use_same_deduplicated_capacity(monkeypatch):
+    monkeypatch.setattr(package_graph, "MAX_EDGES", 1)
+    instance = package_graph._Graph([{"path": "SKILL.md"}])
+    for _ in range(2):
+        instance.reference("SKILL.md", "//[bad", 1, "markdown_link")
+    assert len(instance.edges) == 1
+    assert instance.edges[0]["status"] == "malformed_reference"
+    assert "edge_count" not in {limit["kind"] for limit in instance.limits}
+    instance.reference("SKILL.md", "//[other", 2, "markdown_link")
+    assert len(instance.edges) == 1
+    assert "edge_count" in {limit["kind"] for limit in instance.limits}
+
+
+def test_aggregate_exact_capacity_is_complete_and_real_omission_is_explicit(monkeypatch):
+    monkeypatch.setattr(package_graph, "MAX_TOTAL_CHARACTERS", 10)
+    result = graph({"one.md": "1234567890", "empty.md": ""})
+    assert not result["limits"]
+    result = graph({"one.md": "1234567890", "late.md": "[late](target.md)", "target.md": ""})
+    assert result["status"] == "partial"
+    assert {limit["kind"] for limit in result["limits"]} == {"aggregate_source_characters"}
+    assert result["inspection_budget"]["source_characters_inspected"] == 10
+
+
+def test_inventory_capacity_still_reports_real_omission(monkeypatch):
+    monkeypatch.setattr(package_graph, "MAX_NODES", 2)
+    result = graph({"one.md": "", "two.md": "", "three.md": ""})
+    assert len(result["nodes"]) == 2
+    assert {limit["kind"] for limit in result["limits"]} == {"inventory_count"}
+
+
 def test_invalid_python_and_json_are_explicit_not_silently_complete():
     result = graph({"SKILL.md": "", "main.py": "def bad(:", "package.json": "{"})
     assert result["status"] == "partial"

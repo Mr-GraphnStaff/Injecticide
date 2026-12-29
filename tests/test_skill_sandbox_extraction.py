@@ -236,7 +236,8 @@ def test_large_sqlite_scanned_outside_references(large_sqlite, archive_type, db_
     assert not entry["skipped"]
     assert entry["detected_content_type"] == "sqlite"
     assert entry["reason"] == "Scanned SQLite database content."
-    assert "BLOB images and archive contents are typed, not inspected" in entry["analysis_scope"]
+    assert "Non-text BLOBs are typed, not semantically inspected" in entry["analysis_scope"]
+    assert entry["analysis_coverage"]["extraction"]["sampling"]["blob_values"] == "typed_by_magic_bytes; text-like scanned"
     assert entry["database_profile"]["coverage"]["rows_read"] == 900
     assert entry["findings"]
 

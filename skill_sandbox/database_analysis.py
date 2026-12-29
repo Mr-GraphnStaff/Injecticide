@@ -38,7 +38,7 @@ DATABASE_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".db3", ".sdb", ".s3db", ".sl
 
 # Budgets: wall-clock and size, never a row cap.
 DB_TIME_BUDGET_SECONDS = 90.0
-PACKAGE_TIME_BUDGET_SECONDS = 60  # shared deadline across database members in one package
+PACKAGE_TIME_BUDGET_SECONDS = 60  # cumulative database inspection work, shared fairly across members
 DB_TEXT_BUDGET_CHARS = 24 * 1024 * 1024  # projection characters supplied to detectors
 VALUE_CHUNK_CHARS = 4096               # long values are scanned in chunks of this size
 VALUE_CHUNK_OVERLAP = 256              # so a pattern spanning a chunk edge is still seen
@@ -107,6 +107,32 @@ class Budget:
 
     def expired(self) -> bool:
         return time.monotonic() >= self.deadline
+
+
+class PackageDatabaseBudget:
+    """Fair remaining shares; unrelated file analysis never spends the DB budget.
+
+    Callers inventory members first and inspect smaller byte inputs first. Each
+    member receives a fresh deadline and a share of remaining projection characters;
+    unused allocation carries forward. These cooperative deadlines do not stop
+    a detector already running; actual elapsed work is deducted before the next
+    member, and every unread area still comes from the normal coverage logic.
+    """
+    def __init__(self, members, seconds=None, chars=None):
+        self.remaining_members = members
+        self.remaining_seconds = float(PACKAGE_TIME_BUDGET_SECONDS if seconds is None else seconds)
+        self.remaining_chars = DB_TEXT_BUDGET_CHARS if chars is None else chars
+
+    def start(self):
+        members = max(1, self.remaining_members)
+        budget = Budget(seconds=max(0.0, self.remaining_seconds) / members,
+                        chars=max(0, self.remaining_chars) // members)
+        return budget, time.monotonic()
+
+    def finish(self, budget, started):
+        self.remaining_seconds = max(0.0, self.remaining_seconds - max(0.0, time.monotonic() - started))
+        self.remaining_chars = max(0, self.remaining_chars - budget.used_chars)
+        self.remaining_members = max(0, self.remaining_members - 1)
 
 
 def is_database_path(path: str) -> bool:
@@ -522,38 +548,45 @@ class DatabaseReader:
         citation = {"table": table or name, "column": column, "row": None, "schema_object": obj_type}
         self._add_line(f"schema={_single_line(sql)}", citation)
 
-    def _shadow_tables(self, master) -> Dict[str, str]:
+    def _shadow_tables(self, connection, master) -> Dict[str, str]:
+        # SQLite's own table classification is independent of SQL strings and
+        # attacker-chosen names. Older engines without table_list fail safe by
+        # reading every physical table instead of inferring shadow ownership.
+        try:
+            engine_shadows = {row[1].lower() for row in connection.execute("PRAGMA table_list")
+                              if len(row) >= 3 and row[2] == "shadow"}
+        except sqlite3.DatabaseError:
+            return {}
         shadows = {}
         for kind, name, _t, _r, sql in master:
             if kind != "table" or not sql:
                 continue
-            match = re.search(r"\bUSING\s+(fts[345])\b", sql, re.I)
+            match = re.match(r"\s*CREATE\s+VIRTUAL\s+TABLE\b.*?\bUSING\s+(fts[345])\s*\(", sql, re.I | re.S)
             if not match:
                 continue
             for suffix in FTS_SHADOW_SUFFIXES[match.group(1).lower()]:
-                shadows[(name + suffix).lower()] = name
+                candidate = (name + suffix).lower()
+                if candidate in engine_shadows:
+                    shadows[candidate] = name
         return shadows
 
     def _read_tables(self, connection, master):
-        shadows = self._shadow_tables(master)
+        shadows = self._shadow_tables(connection, master)
         names = [name for kind, name, *_ in master if kind == "table" and not name.startswith("sqlite_")]
         virtual = {name for kind, name, _t, _r, sql in master
                    if kind == "table" and sql and re.match(r"\s*CREATE\s+VIRTUAL\s+TABLE", sql, re.I)}
-        readable_virtual = set()
-        # Virtual (FTS) tables first, so shadow tables are skipped only when their text was read.
+        # Read logical tables first, then physical storage. Shadow ownership is
+        # provenance, never evidence that the storage has no distinct content:
+        # supplied SQLite files can contain direct writes to shadow tables.
         ordered = sorted(names, key=lambda name: (name not in virtual, name.lower()))
         for name in ordered:
             parent = shadows.get(name.lower())
             table = {"name": name, "row_count": None, "rows_read": 0, "skipped_reason": None, "columns": []}
             self.tables.append(table)
             self.column_states.append([])
-            if parent and parent in readable_virtual:
-                table["skipped_reason"] = "fts_shadow"
+            if parent:
                 table["shadow_of"] = parent
-                continue
-            ok = self._read_table(connection, len(self.tables) - 1, name)
-            if ok and name in virtual:
-                readable_virtual.add(name)
+            self._read_table(connection, len(self.tables) - 1, name)
 
     def _read_table(self, connection, index, name) -> bool:
         table = self.tables[index]
@@ -1032,6 +1065,7 @@ def _build_profile(analysis: DatabaseAnalysis) -> Dict[str, object]:
             **({"row_citation": table["row_citation"]} if table.get("row_citation") else {}),
         })
     return {"schema": SCHEMA_ID, "tables": tables, "schema_objects": reader.schema_objects,
+            "row_accounting": "Logical virtual rows and physical shadow rows are counted separately; totals are not unique records. Non-text BLOBs are typed, not semantically inspected.",
             "blobs": dict(reader.blobs), "freelist_text_fragments": reader.freelist_fragments,
             "free_space_scan": reader.free_space,
             "dominant_organisation_domain": analysis.dominant_domain,
@@ -1041,7 +1075,7 @@ def _build_profile(analysis: DatabaseAnalysis) -> Dict[str, object]:
 
 def _coverage(analysis: DatabaseAnalysis) -> Dict[str, object]:
     reader = analysis.reader
-    counted = [table for table in reader.tables if table["skipped_reason"] != "fts_shadow"]
+    counted = reader.tables
     rows_total = None if any(table["row_count"] is None for table in counted) else sum(
         table["row_count"] for table in counted)
     rows_read = sum(table["rows_read"] for table in counted)
@@ -1230,7 +1264,7 @@ def _apply_detector_cutoff(analysis: DatabaseAnalysis, cutoff: int):
     else:
         stop_table, stop_ordinal = line.table_index, line.ordinal
     for index, table in enumerate(reader.tables):
-        if table["skipped_reason"] == "fts_shadow" or index < stop_table:
+        if index < stop_table:
             continue
         before = table["rows_read"]
         table["rows_read"] = max(0, (stop_ordinal or 1) - 1) if index == stop_table else 0
@@ -1398,12 +1432,12 @@ def legacy_sampling(analysis: DatabaseAnalysis) -> Dict[str, object]:
     coverage = analysis.profile.get("coverage", {})
     tables = [{"table": table["name"], "sampled_rows": table["rows_read"], "total_rows": table["row_count"],
                "total_rows_status": "measured" if table["row_count"] is not None else "unavailable_within_budget"}
-              for table in analysis.profile.get("tables", []) if table.get("skipped_reason") != "fts_shadow"]
+              for table in analysis.profile.get("tables", [])]
     return {"status": coverage.get("status"), "tables": tables, "table_limit": None, "row_limit_per_table": None,
             "time_budget_seconds": DB_TIME_BUDGET_SECONDS, "text_character_budget": DB_TEXT_BUDGET_CHARS,
             "value_chunk_characters": VALUE_CHUNK_CHARS, "blob_values": "typed_by_magic_bytes; text-like scanned",
             "sampled_rows": coverage.get("rows_read"), "rows_total": coverage.get("rows_total"),
-            "scope": ("Every row of every table read and supplied to detectors." if coverage.get("status") == "complete"
+            "scope": ("Every table row read; textual values supplied to detectors, non-text BLOBs typed only. Logical virtual and physical shadow rows counted separately." if coverage.get("status") == "complete"
                       else "Database partly read; see database_profile.coverage.unread.")}
 
 
@@ -1431,8 +1465,9 @@ def scan_database_entry(entry: Dict[str, object], data: bytes, scan_text: Callab
     complete = coverage["status"] == "complete"
     entry["reason"] = "Scanned SQLite database content."
     entry["assessment_state"] = "structured_content_analyzed"
-    entry["analysis_scope"] = ("Every row, schema object and free-space text fragment was supplied to detectors; "
-                               "BLOB images and archive contents are typed, not inspected."
+    entry["analysis_scope"] = ("Every table row was read, including physical FTS shadow storage; textual values, "
+                               "schema objects and bounded free-space text fragments were supplied to detectors. "
+                               "Non-text BLOBs are typed, not semantically inspected; logical and physical rows are counted separately."
                                if complete else
                                "Database partly read; unread areas are listed in database_profile.coverage and are "
                                "not certified safe.")

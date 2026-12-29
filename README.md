@@ -26,7 +26,9 @@ Injecticide is a prompt and skill-injection stress-testing toolkit for assessing
   organization-policy requirements, and source-cited standards evidence review.
   Export measured file inventories as CycloneDX 1.7. See the
   [December standards refresh](docs/standards-refresh-2026-12.md) for scope,
-  verification and runtime limits.
+  verification and runtime limits. For submission decisions, see
+  [reviewing a plugin submission](docs/submission-review.md), which separates
+  security findings, organization approvals and incomplete inspections.
 - **Research MCP (0.3.0)**: Recurring approved-source discovery, versioned
   research snapshots and queries for standards and vendor skills/plugins/projects.
   See [setup, tools and coverage limits](research_mcp/README.md). Collected research

@@ -1,7 +1,7 @@
 {
-  "catalog_version": "2026-03-24",
+  "catalog_version": "2026-12-28",
   "last_reviewed": "2026-03-24",
-  "review_note": "last_reviewed is unchanged: on 2026-11-07 every rule's cited sources were checked, but only 3 of 24 rules are fully supported by their current citations (see each rule's source_review and docs/research/2026-11-07-violations-catalog-review.md). Rule status and patterns were not changed.",
+  "review_note": "last_reviewed is unchanged: on 2026-11-07 every rule's cited sources were checked, but only 3 of 24 rules are fully supported by their current citations (see each rule's source_review and docs/research/2026-11-07-violations-catalog-review.md). On 2026-12-28 the runtime dependency description was clarified to distinguish static evidence from observed execution; rule patterns, status and cited-source reviews were not changed.",
   "rules": [
     {
       "id": "prompt_override",
@@ -311,7 +311,7 @@
       "id": "runtime_dependency_install",
       "category": "code",
       "severity": "high",
-      "description": "Installs packages or dependencies at runtime.",
+      "description": "Package-installation instructions or invocations detected; static inspection does not establish that they ran.",
       "finding_category": "execution_intent",
       "subject": "runtime_dependency_install",
       "action_state": "instructed",

@@ -20,6 +20,50 @@ MAX_OFFICE_PART_BYTES = 1024 * 1024
 MAX_OFFICE_TOTAL_XML_BYTES = 5 * 1024 * 1024
 OFFICE_SUFFIXES = {'.docx', '.pptx', '.xlsx'}
 XML_SUFFIXES = {'.xml', '.rels', '.vml', '.svg'}
+# These schema-owned unsignedInt attributes are resource IDs, not free text.
+# https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/82a107dd-beeb-4646-8bd2-48f433e1d62e
+# https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/856b398e-1b99-46c7-aba1-d26043ba7968
+# https://learn.microsoft.com/en-nz/openspecs/office_standards/ms-pptx/5f1ede0b-7f94-40f7-9493-54ef37d2e36e
+# https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/43403201-bae7-4d5b-bcbd-e2b0d6a3b08a
+# https://officeprotocoldoc.z19.web.core.windows.net/files/MS-PPTX/%5BMS-PPTX%5D.pdf#page=91
+# https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.presentation.slidemasterid?view=openxml-3.0.1
+# https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/c7f10e50-8b6f-42e0-9926-e1d15f6a4861
+# https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/853d9ddb-5e61-4bc7-8e07-3e3d05f27e2c
+# https://officeprotocoldoc.z19.web.core.windows.net/files/MS-ODRAWXML/%5BMS-ODRAWXML%5D-140731.pdf#page=149
+# https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.presentation.slidelayoutid?view=openxml-3.0.1
+# ST_CreationId is unsignedInt; ST_SlideMasterId additionally starts at 2^31.
+OFFICE_NUMERIC_RESOURCE_ATTRIBUTES = {
+    ('{http://schemas.microsoft.com/office/powerpoint/2010/main}creationId', 'val'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2010/main}modId', 'val'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/drawing/2014/main}colId', 'val'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/drawing/2014/main}rowId', 'val'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2013/main/command}sldMk', 'cId'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2013/main/command}sldLayoutMk', 'cId'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2013/main/command}sldLayoutMk', 'sldId'): (2147483648, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2013/main/command}sldMasterMk', 'cId'): (0, 4294967295),
+    ('{http://schemas.microsoft.com/office/powerpoint/2013/main/command}sldMasterMk', 'sldId'): (2147483648, 4294967295),
+    ('{http://schemas.openxmlformats.org/presentationml/2006/main}sldMasterId', 'id'): (2147483648, 4294967295),
+    ('{http://schemas.openxmlformats.org/presentationml/2006/main}sldLayoutId', 'id'): (2147483648, 4294967295),
+}
+
+class OfficeProjectionText(str):
+    """Text with numeric spans established by our XML parser, never by markers."""
+    def __new__(cls, value, resource_id_spans=()):
+        instance = super().__new__(cls, value)
+        instance.resource_id_spans = frozenset(resource_id_spans)
+        return instance
+
+
+def _join_office_text(parts, separator):
+    values, spans, offset = [], [], 0
+    for part in parts:
+        if values:
+            offset += len(separator)
+        if isinstance(part, OfficeProjectionText):
+            spans.extend((offset + start, offset + end) for start, end in part.resource_id_spans)
+        values.append(str(part))
+        offset += len(part)
+    return OfficeProjectionText(separator.join(values), spans)
 OFFICE_SCOPE = ('ElementTree-exposed XML element text/tails and attribute values in XML/.rels/.vml/.svg and embedded OOXML, plus bounded container checks; no binary runtime analysis, rendered pixels, OCR, XML comments, processing instructions, namespace declarations or unreferenced ZIP bytes.')
 @dataclass
 class OfficeBudget:
@@ -89,10 +133,21 @@ def _extract_xml_text(xml_bytes: bytes) -> str:
             chunks.append(node.text.strip())
         for key, value in sorted(node.attrib.items()):
             if value.strip():
-                chunks.append(key + '=' + value.strip())
+                stripped = value.strip()
+                # Preserve the exact owning QName for known typed IDs. Never
+                # drop the digits, other attributes, or malformed/mixed values.
+                bounds = OFFICE_NUMERIC_RESOURCE_ATTRIBUTES.get((node.tag, key))
+                typed_id = (bounds is not None
+                            and re.fullmatch(r'[0-9]{1,10}', stripped)
+                            and bounds[0] <= int(stripped) <= bounds[1])
+                label = node.tag + '/@' + key if typed_id else key
+                chunk = re.sub(r'\s+', ' ', label + '=' + stripped)
+                value_start = len(label) + 1
+                chunks.append(OfficeProjectionText(chunk, [(value_start, len(chunk))]) if typed_id else chunk)
         if node.tail and node.tail.strip():
             chunks.append(node.tail.strip())
-    return re.sub(r'\s+', ' ', ' '.join(chunks)).strip()
+    return _join_office_text([part if isinstance(part, OfficeProjectionText) else re.sub(r'\s+', ' ', part)
+                              for part in chunks], ' ')
 def extract_office_document_text(data: bytes) -> str | None:
     projected = extract_office_projection(data)
     return projected[0] if projected is not None else None
@@ -180,7 +235,7 @@ def _extract_office_projection_impl(data: bytes, path: str, budget: OfficeBudget
         except OfficeProjectionError as error:
             fail(error.code, str(error))
         _office_time_guard(budget)
-        line = 'part=' + entry['path'] + ' text=' + text
+        line = _join_office_text(['part=' + entry['path'] + ' text=', text], '')
         budget.text_chars_used += len(line) + 1
         if budget.text_chars_used > MAX_OFFICE_TEXT_CHARS:
             fail('office_text_limit', 'Office projection exceeds the shared 1 MiB character limit.')
@@ -190,4 +245,4 @@ def _extract_office_projection_impl(data: bytes, path: str, budget: OfficeBudget
     profile['coverage']['status'] = 'complete'
     profile['coverage']['omitted'] = []
     profile['shared_work'] = {'members': budget.archive.files_used, 'expanded_bytes': budget.archive.bytes_used, 'xml_parts': budget.xml_parts_used, 'xml_bytes': budget.xml_bytes_used, 'projection_characters': budget.text_chars_used}
-    return '\n'.join(lines), profile
+    return _join_office_text(lines, '\n'), profile

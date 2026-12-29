@@ -104,6 +104,11 @@ def _disposition_for_observation(
             return dict(override)
 
     context_tag = str(observation.get("context_tag", "pattern_match"))
+    if detector_id == "runtime_dependency_install" and context_tag == "documented_dependency":
+        # An AST-identified Python docstring is evidence of setup guidance,
+        # not a statically observed package-manager invocation.
+        return {"tier": "info", "severity": "info", "disposition": "info",
+                "is_actionable": False, "counts_for_governance": False}
     detector_rule = _rule_for_detector(catalog, detector_id)
     if detector_rule:
         contexts = detector_rule.get("contexts", {})

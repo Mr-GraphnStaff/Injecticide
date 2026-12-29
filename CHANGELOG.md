@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.20.2 - 2026-12-28
+
+See [release notes and validation scope](docs/releases/0.20.2.md).
+
+- Stop interpreting ZIP+4 postal codes, typed Confluence resource IDs and
+  parser-verified PowerPoint structural IDs as phone/SSN data. Preserve genuine
+  contact candidates and reject forged Office provenance in uploaded text.
+- Distinguish quoted security examples and threat-model questions from active
+  disclosure instructions, including instructions that activate quoted text.
+- Inspect literal Python package-manager invocations separately from dependency
+  setup notes in docstrings; retain informational evidence for documented setup.
+- Preserve connector-policy input beyond 4,000 characters instead of silently
+  omitting late connector references from organization-policy evaluation.
+- Schedule packaged databases independently of unrelated file-processing time,
+  inspect smaller members first and fairly allocate the existing cumulative
+  database limits. Require engine evidence before treating FTS tables as shadows.
+- Inspect extension API literals across all source files within a measured
+  aggregate character budget, including text beyond the former per-file prefix.
+- Inventory package relationships across the admitted file envelope, inspect
+  larger bounded source projections and deduplicate edges before applying the
+  local-edge budget. Report measured graph limits and retain unresolved syntax.
+- Include every file's inspection record and complete package decision evidence
+  in detailed Markdown reports, and remove unconditional inspection-completion
+  claims from component-discovery observations.
+
 ## 0.20.1 - 2026-12-28
 
 - Repair production research database contention with an explicit WAL opt-in for

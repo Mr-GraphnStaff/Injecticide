@@ -55,3 +55,47 @@ process.stdin.on('end', () => {
     completed = subprocess.run([node, "-e", script], input=json.dumps(source[start:end]), text=True,
                                capture_output=True, timeout=20)
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_detailed_scan_export_retains_unflagged_unread_and_policy_records():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is needed to exercise the browser report formatter")
+    source = (ROOT / "webapp/static/app.js").read_text(encoding="utf-8")
+    start = source.index("function formatSkillScanMarkdown(")
+    end = source.index("\nfunction ", start + 1)
+    script = r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+let input='';process.stdin.setEncoding('utf8');
+process.stdin.on('data',x=>input+=x);
+process.stdin.on('end',()=>{
+ const ctx={Date,asArray:x=>Array.isArray(x)?x:[],mdText:x=>String(x??''),
+  summarizeReviewClasses:()=>({security_risk:0,review:0,sensitive_data:0,expected_internal:0,informational:0,documented_pattern:0}),
+  summarizeAssessment:()=>({title:'Review',body:'Evidence'}),topConcerns:()=>[],
+  formatPluginAnatomyMarkdown:()=>[],formatAssuranceMarkdown:()=>[],
+  evidenceLabel:x=>String(x),mitigationSummary:()=>({text:'not assessed'}),
+  fileIssueFindings:f=>f.findings||[],findingLocations:()=>[],countText:String};
+ vm.createContext(ctx);vm.runInContext(JSON.parse(input),ctx);
+ const fixture={filename:'synthetic.plugin',files:[
+  {path:'clean.md',sha256:'a'.repeat(64),size:8,assessment_state:'text_analyzed',findings:[],display_controls:'\u202e\u2066',reason:'```json\n<script>alert(1)</script>\n```'+'` '.repeat(150000)},
+  {path:'unread.bin',size:3,assessment_state:'unsupported',skipped:true,reason:'unsupported format',findings:[],analysis_coverage:{content:{status:'not_performed'}}}
+ ],policy_evaluation:{status:'none',organization_report:{deciding_rules:[{id:'retained-rule'}]}},
+ extension_security:{coverage:{limits:['retained-limit']}},coverage:{status:'partial',analyzed_files:1,total_files:2}};
+ const before=JSON.stringify(fixture);
+ const detailed=ctx.formatSkillScanMarkdown(fixture,{},'detailed');
+ for(const marker of ['clean.md','unread.bin','a'.repeat(64),'not_performed','retained-rule','retained-limit','Complete file inventory: 2'])assert.ok(detailed.includes(marker),marker);
+ const records=Array.from(detailed.matchAll(/^(`{3,})json\n([\s\S]*?)^\1$/gm),match=>JSON.parse(match[2]));
+ assert.deepEqual(records.find(record=>record.path==='clean.md'),fixture.files[0]);
+ assert.deepEqual(records.find(record=>record.path==='unread.bin'),fixture.files[1]);
+ assert.ok(!detailed.includes('\u202e'));
+ assert.ok(!detailed.includes('\u2066'));
+ assert.equal(JSON.stringify(fixture),before);
+ const summary=ctx.formatSkillScanMarkdown(fixture,{},'summary');
+ assert.ok(!summary.includes('Complete file inspection record:'));
+ assert.ok(!summary.includes('Complete package decision evidence'));
+});
+"""
+    completed = subprocess.run([node, "-e", script], input=json.dumps(source[start:end]),
+                               text=True, capture_output=True, timeout=20)
+    assert completed.returncode == 0, completed.stdout + completed.stderr

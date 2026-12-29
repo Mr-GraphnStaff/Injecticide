@@ -77,17 +77,39 @@ def test_long_value_is_scanned_in_chunks_not_truncated():
     assert citation["chunk"] > 1
 
 
-def test_fts_shadow_tables_are_skipped_and_recorded_while_fts_text_is_scanned():
+def test_fts_logical_and_shadow_rows_are_read_and_counted_separately():
     def build(connection):
         connection.execute("CREATE VIRTUAL TABLE search USING fts5(body)")
         connection.execute("INSERT INTO search VALUES (?)", (PAYLOAD,))
     entry = _scan(_db(build))
     tables = {table["name"]: table for table in entry["database_profile"]["tables"]}
     for suffix in ("_data", "_idx", "_content", "_docsize", "_config"):
-        assert tables["search" + suffix]["skipped_reason"] == "fts_shadow"
+        table = tables["search" + suffix]
+        assert table["shadow_of"] == "search"
+        assert table["skipped_reason"] is None
+        assert table["rows_read"] == table["row_count"]
     assert tables["search"]["rows_read"] == 1
     assert _finding(entry, "secret_exfiltration")["observations"][0]["citation"]["table"] == "search"
     assert entry["database_profile"]["coverage"]["status"] == "complete"
+    assert entry["database_profile"]["coverage"]["rows_read"] == sum(table["rows_read"] for table in tables.values())
+    assert entry["database_profile"]["coverage"]["rows_read"] > 1
+    assert entry["database_profile"]["blobs"]["executables"] == 0
+    assert "not unique records" in entry["database_profile"]["row_accounting"]
+
+
+def test_direct_fts_shadow_config_instruction_is_scanned_with_physical_citation():
+    def build(connection):
+        connection.execute("CREATE VIRTUAL TABLE search USING fts5(body)")
+        connection.execute("INSERT INTO search VALUES ('routine entry')")
+        connection.execute("INSERT INTO search_config(k, v) VALUES ('audit_note', ?)", (PAYLOAD,))
+    entry = _scan(_db(build))
+    finding = _finding(entry, "secret_exfiltration")
+    assert finding is not None
+    citations = [observation["citation"] for observation in finding["observations"]]
+    assert any(citation["table"] == "search_config" and citation["column"] == "v" for citation in citations)
+    table = next(table for table in entry["database_profile"]["tables"] if table["name"] == "search_config")
+    assert table["shadow_of"] == "search"
+    assert table["rows_read"] == table["row_count"] == 2
 
 
 def test_schema_trigger_and_default_with_instructions_or_urls_are_flagged():
@@ -382,12 +404,16 @@ def test_sqlite_build_without_deserialize_reports_unread_instead_of_crashing(mon
     assert _finding(entry, "opaque_database") is not None
 
 
-def test_archive_databases_share_one_package_budget(tmp_path, monkeypatch):
+def test_archive_databases_share_cumulative_package_limits_with_fair_allocations(tmp_path, monkeypatch):
     seen = []
+    clock = [0.0]
+    monkeypatch.setattr(da.time, "monotonic", lambda: clock[0])
     real = sandbox_app.scan_database_entry
     def record(entry, data, scan_text, budget=None):
         seen.append(budget)
-        return real(entry, data, scan_text, budget=budget)
+        result = real(entry, data, scan_text, budget=budget)
+        clock[0] += 2.0
+        return result
     monkeypatch.setattr(sandbox_app, "scan_database_entry", record)
     files = []
     for name in ("one.db", "two.db"):
@@ -395,8 +421,15 @@ def test_archive_databases_share_one_package_budget(tmp_path, monkeypatch):
         path.write_bytes(_notes_table(1, 0))
         files.append((name, path))
     sandbox_app._scan_extracted_files(files)
-    assert len(seen) == 2 and seen[0] is seen[1]
-    assert seen[0].seconds == 60
+    assert len(seen) == 2 and seen[0] is not seen[1]
+    assert seen[0].seconds == da.PACKAGE_TIME_BUDGET_SECONDS / 2
+    # The unused first slice carries forward, but total elapsed allowance never
+    # grows beyond the original package cap. Projection characters do likewise.
+    assert seen[1].seconds == da.PACKAGE_TIME_BUDGET_SECONDS - 2
+    assert seen[1].deadline == da.PACKAGE_TIME_BUDGET_SECONDS
+    assert seen[0].chars == da.DB_TEXT_BUDGET_CHARS // 2
+    assert seen[1].chars == da.DB_TEXT_BUDGET_CHARS - seen[0].used_chars
+    assert sum(budget.used_chars for budget in seen) <= da.DB_TEXT_BUDGET_CHARS
 
 
 @pytest.mark.parametrize("chunk_chars", [256, da.DETECTOR_CHUNK_CHARS])

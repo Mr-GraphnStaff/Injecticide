@@ -16,18 +16,21 @@ from urllib.parse import unquote, urlsplit
 
 try:
     from .script_launchers import COMMAND_START, parse_script_command, inspect_inline_script_metadata
+    from .nested_archives import MAX_PACKAGE_FILES
 except ImportError:
     from script_launchers import COMMAND_START, parse_script_command, inspect_inline_script_metadata
+    from nested_archives import MAX_PACKAGE_FILES
 
 
-MAX_NODES = 500
-MAX_EDGES = 2000
+MAX_NODES = MAX_PACKAGE_FILES
+MAX_EDGES = 32768
 DOCUMENT_SUFFIXES = (".md", ".txt")
 # Unresolved references whose intended file is evidently present elsewhere.
 VARIANT_STATUSES = {"document_suffix_variant", "name_only_match", "ambiguous_name_match"}
 MAX_OBSERVATIONS = 500
-MAX_SOURCE_CHARACTERS = 1024 * 1024
-MAX_TOTAL_CHARACTERS = 4 * 1024 * 1024
+MAX_SOURCE_CHARACTERS = 5 * 1024 * 1024
+# Projection characters, independently bounded from archive admission bytes.
+MAX_TOTAL_CHARACTERS = 64 * 1024 * 1024
 MAX_AST_CHARACTERS = 131072
 MAX_AST_NODES = 20000
 MAX_JSON_NODES = 10000
@@ -67,22 +70,26 @@ def build_package_graph(text_sources, inventory):
     """
     graph = _Graph(inventory)
     remaining = MAX_TOTAL_CHARACTERS
-    for index, source in enumerate(text_sources):
-        if index >= MAX_NODES:
-            graph.limit("source_count")
-            break
+    for source in text_sources:
         path, original = source.get("path"), source.get("text")
         if not isinstance(path, str) or not isinstance(original, str) or path not in graph.paths:
             continue
+        if graph.source_count >= MAX_NODES:
+            graph.limit("source_count")
+            break
+        if original and remaining <= 0:
+            graph.limit("aggregate_source_characters")
+            break
         length = min(len(original), MAX_SOURCE_CHARACTERS, remaining)
         text = original[:length]
         remaining -= length
-        if length < len(original):
+        graph.source_count += 1
+        graph.source_characters += length
+        if len(original) > MAX_SOURCE_CHARACTERS:
             graph.limit("source_characters", path)
-        graph.inspect_text(path, text)
-        if remaining <= 0:
+        if length < min(len(original), MAX_SOURCE_CHARACTERS):
             graph.limit("aggregate_source_characters")
-            break
+        graph.inspect_text(path, text)
     return graph.result()
 
 
@@ -101,18 +108,41 @@ class _Graph:
         self.inline_metadata = []
         self.limits = []
         self.limit_keys = set()
-        for index, record in enumerate(inventory):
-            if index >= MAX_NODES:
-                self.limit("inventory_count")
-                break
+        self.source_count = 0
+        self.source_characters = 0
+        for record in inventory:
             path = record.get("path")
             if not isinstance(path, str) or path in self.paths:
                 continue
+            if len(self.nodes) >= MAX_NODES:
+                self.limit("inventory_count")
+                break
             self.paths.add(path)
             self.nodes.append({"path": path, "assessment_state": record.get("assessment_state", "unknown"),
                                "required_component": bool(record.get("required_component"))})
         self.basenames = {posixpath.basename(p).casefold() for p in self.paths}
+        self.paths_by_casefold = {}
+        self.paths_by_basename = {}
+        for path in self.paths:
+            self.paths_by_casefold.setdefault(path.casefold(), []).append(path)
+            self.paths_by_basename.setdefault(posixpath.basename(path), []).append(path)
         self.skill_roots = sorted({posixpath.dirname(p) for p in self.paths if posixpath.basename(p).lower() == "skill.md"}, key=len, reverse=True)
+        self.skill_root_set = set(self.skill_roots)
+        self.source_skill_roots = {}
+
+    def containing_skill_roots(self, source):
+        if source not in self.source_skill_roots:
+            roots = []
+            directory = posixpath.dirname(source)
+            while directory:
+                if directory in self.skill_root_set:
+                    roots.append(directory)
+                parent = posixpath.dirname(directory)
+                if parent == directory:
+                    break
+                directory = parent
+            self.source_skill_roots[source] = roots
+        return self.source_skill_roots[source]
 
     def product_name(self, token):
         """A bare product name (``Node.js``) unless a packaged file bears that name."""
@@ -128,9 +158,6 @@ class _Graph:
             self.limits.append({"kind": kind, **({"path": path} if path else {})})
 
     def external_reference(self, path, raw, line, kind):
-        if len(self.external) >= MAX_OBSERVATIONS:
-            self.limit("external_reference_count")
-            return
         try:
             parsed = urlsplit(raw)
             # Origins retain destination evidence without reflecting credentials,
@@ -146,14 +173,14 @@ class _Graph:
             return
         key = (path, origin, line, kind)
         if key not in self.external_keys:
+            if len(self.external) >= MAX_OBSERVATIONS:
+                self.limit("external_reference_count")
+                return
             self.external_keys.add(key)
             self.external.append({"source": path, "line": line, "kind": kind, "url": origin,
                                   "verification": "not_contacted", "redaction": "userinfo_path_query_fragment_removed"})
 
     def reference(self, source, raw, line, kind):
-        if len(self.edges) >= MAX_EDGES:
-            self.limit("edge_count")
-            return
         raw = raw.strip().strip("\"'")
         if not raw or raw.startswith("#") or len(raw) > 4096:
             return
@@ -167,8 +194,8 @@ class _Graph:
             parsed = urlsplit(normalized)
         except ValueError:
             self.limit("unparseable_reference", source)
-            self.edges.append({"source": source, "target": normalized, "line": line, "kind": kind,
-                               "status": "malformed_reference", "evidence_scope": "declared_static_reference"})
+            self.append_edge({"source": source, "target": normalized, "line": line, "kind": kind,
+                              "status": "malformed_reference", "evidence_scope": "declared_static_reference"})
             return
         # ``!/`` is the virtual boundary used for expanded nested archives.
         # A member reference cannot resolve into its containing archive/package.
@@ -190,7 +217,7 @@ class _Graph:
                 candidates = None
             else:
                 roots = [posixpath.dirname(source)]
-                skill_roots = [root for root in self.skill_roots if source.startswith(root + "/") and root not in roots and inside_boundary(root + "/placeholder")]
+                skill_roots = [root for root in self.containing_skill_roots(source) if root not in roots and inside_boundary(root + "/placeholder")]
                 # Documented script commands resolve from the containing skill
                 # root, including commands written in references/*.md. Ordinary
                 # document links retain their source-relative interpretation.
@@ -210,8 +237,9 @@ class _Graph:
                     status = "outside_package" if not inside_boundary(target) else "missing"
                     # Report spelling differences without guessing that a
                     # case-sensitive runtime will successfully open the file.
-                    case_matches = sorted({path for path in self.paths if inside_boundary(path)
-                                           and any(path.casefold() == candidate.casefold() for candidate in candidates)})
+                    case_matches = sorted({path for candidate in candidates
+                                           for path in self.paths_by_casefold.get(candidate.casefold(), ())
+                                           if inside_boundary(path)})
                     if case_matches:
                         status = "case_mismatch" if len(case_matches) == 1 else "ambiguous_case_reference"
                     elif status == "missing":
@@ -227,10 +255,10 @@ class _Graph:
                         elif "/" not in normalized:
                             # A bare file name that exists elsewhere in the same
                             # skill or package; never treated as resolved.
-                            scope = [root + "/" for root in self.skill_roots if source.startswith(root + "/")] or [boundary + "/" if boundary else ""]
+                            scope = [root + "/" for root in self.containing_skill_roots(source)] or [boundary + "/" if boundary else ""]
                             def named(names):
-                                return sorted({path for path in self.paths if inside_boundary(path)
-                                               and posixpath.basename(path) in names
+                                return sorted({path for name in names for path in self.paths_by_basename.get(name, ())
+                                               if inside_boundary(path)
                                                and any(path.startswith(prefix) for prefix in scope)})
                             name_matches = named({normalized})
                             disguised = [] if name_matches else named({normalized + suffix for suffix in DOCUMENT_SUFFIXES})
@@ -244,14 +272,23 @@ class _Graph:
                                 status, variant_candidates = "ambiguous_name_match", disguised
         key = (source, target, line, kind, status)
         if key not in self.edge_keys:
-            self.edge_keys.add(key)
             edge = {"source": source, "target": target, "line": line, "kind": kind,
                     "status": status, "evidence_scope": "declared_static_reference"}
             if status in {"case_mismatch", "ambiguous_case_reference"}:
                 edge["case_mismatch_candidates"] = [{"path": path} for path in case_matches]
             if status in VARIANT_STATUSES:
                 edge["variant_candidates"] = [{"path": path} for path in variant_candidates]
-            self.edges.append(edge)
+            self.append_edge(edge)
+
+    def append_edge(self, edge):
+        key = tuple(edge[field] for field in ("source", "target", "line", "kind", "status"))
+        if key in self.edge_keys:
+            return
+        if len(self.edges) >= MAX_EDGES:
+            self.limit("edge_count")
+            return
+        self.edge_keys.add(key)
+        self.edges.append(edge)
 
     def observe(self, path, line, capability, operation, **details):
         if operation == "manifest_command_declaration":
@@ -509,6 +546,12 @@ class _Graph:
                 chains.append({"path": routes[source], "capability": observation["capability"], "operation": observation["operation"],
                                "line": observation["line"], "evidence_scope": "declared_relationship_to_source_syntax", "execution_verified": False})
         return {"status": "partial" if self.limits else "complete_supported_syntax", "nodes": self.nodes, "edges": self.edges,
+                "inspection_budget": {"inventory_nodes": len(self.nodes), "sources_inspected": self.source_count,
+                                      "source_characters_inspected": self.source_characters, "local_edges": len(self.edges),
+                                      "max_nodes": MAX_NODES, "max_local_edges": MAX_EDGES,
+                                      "max_source_characters": MAX_SOURCE_CHARACTERS,
+                                      "max_aggregate_source_characters": MAX_TOTAL_CHARACTERS,
+                                      "text_unit": "Unicode characters; independent of package admission bytes"},
                 "entrypoints": roots, "reachable_paths": sorted(routes), "unreferenced_paths": sorted(self.paths - routes.keys()),
                 "external_references": self.external, "dependency_declarations": self.dependencies,
                 "launcher_observations": self.launchers, "inline_script_metadata": self.inline_metadata,

@@ -209,6 +209,25 @@ def test_html_is_only_candidate_and_webmcp_only_literal_observation():
     assert declared["evidence_status"]["artifact_runtime"] == "unknown"
 
 
+def test_literal_inspection_reaches_late_file_and_late_text():
+    inputs = [{"path": f"reference-{i}.md", "text": "ordinary reference"} for i in range(600)]
+    inputs.append({"path": "last.js", "text": " " * (1024 * 1024) + "document.modelContext.registerTool({});"})
+    report = build_extension_security({}, inputs)
+    assert report["status"] == "complete_supported_input"
+    assert report["surfaces"] == ["webmcp"]
+    assert report["coverage"]["literal_sources_examined"] == len(inputs)
+    assert any(row["path"] == "last.js" for row in report["observations"])
+
+
+def test_literal_character_limit_records_incomplete_inspection(monkeypatch):
+    from skill_sandbox import extension_security as ext
+    monkeypatch.setattr(ext, "MAX_LITERAL_CHARS", 10)
+    report = build_extension_security({}, [{"path": "large.js", "text": " " * 11}])
+    assert report["status"] == "partial"
+    assert report["coverage"]["literal_sources_examined"] == 0
+    assert "source_literal_budget" in report["coverage"]["limits"]
+
+
 def test_new_policy_conditions_validate_and_observed_permissions_match():
     result = {"files": [], "extension_security": assessment({"_meta": {"ui": {"permissions": {"camera": {}}}}})}
     evaluated = evaluate_policy(policy({"extension_permission": "camera"}), result)

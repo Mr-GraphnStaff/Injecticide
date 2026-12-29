@@ -8,9 +8,14 @@ from skill_sandbox.correction_gate import run_gate
 from skill_sandbox.approved_corrections import SCHEMA
 
 def envelope():
-    receipt=run_gate(pack())
+    proposal=pack()
+    # ZIP+4 is handled by the baseline detector now. Exercise delivery with a
+    # useful pack that passes the real gate, rather than weakening that gate
+    # to approve an obsolete rule.
+    proposal["rules"]=[rule for rule in proposal["rules"] if "zip_plus4" not in rule["all_features"]]
+    receipt=run_gate(proposal)
     assert receipt["passed"], receipt
-    return dict(schema=SCHEMA,revision=1,state="active",pack=pack(),
+    return dict(schema=SCHEMA,revision=1,state="active",pack=proposal,
       pack_sha256=receipt["pack_sha256"],scanner_version=receipt["scanner_version"],
       scanner_source_sha256=receipt["scanner_source_sha256"],
       contract_sha256=receipt["contract_sha256"],gate_revision=receipt["gate_revision"])
