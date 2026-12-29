@@ -531,13 +531,13 @@ function injecticideVersionLabel(buildInfo, fallback) {
     return slugifyFilename(raw).slice(0, 40) || 'unknown';
 }
 
-function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stripExtension = false }) {
+function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stripExtension = false, timestamp = filenameTimestamp() }) {
     let base = String(name || '').trim();
     if (stripExtension) base = base.replace(/\.[a-z0-9]{1,8}$/i, '');
     const extension = /^[a-z0-9]{1,8}$/i.test(String(ext || '')) ? String(ext).toLowerCase() : 'bin';
     const type = slugifyFilename(String(kind || 'export')).replace(/\./g, '-').slice(0, 20).replace(/-+$/, '') || 'export';
     const version = injecticideVersionLabel(buildInfo, fallbackVersion).slice(0, 12);
-    const suffix = `-injecticide-${version}-${filenameTimestamp()}-${type}.${extension}`;
+    const suffix = `-injecticide-${version}-${timestamp}-${type}.${extension}`;
     const budget = Math.min(32, 80 - suffix.length);
     let stem = slugifyFilename(base).replace(/\./g, '-').replace(/^-+|-+$/g, '') || 'untitled';
     if (stem.length > budget) {
@@ -550,9 +550,9 @@ function injecticideFilename({ name, kind, ext, buildInfo, fallbackVersion, stri
     return stem + suffix;
 }
 
-function scanDownloadName(result, buildInfo, kind, ext) {
+function scanDownloadName(result, buildInfo, kind, ext, timestamp) {
     return injecticideFilename({ name: result?.filename || 'skill-scan', kind, ext, buildInfo,
-        fallbackVersion: result?.scanner_metadata?.scanner_version, stripExtension: true });
+        fallbackVersion: result?.scanner_metadata?.scanner_version, stripExtension: true, timestamp });
 }
 
 /* ---- Shared helpers for fix items, policy, files and databases. ---- */
@@ -2328,6 +2328,8 @@ function componentView(tree, groupId = 'root', page = 0) {
         controls:entry.boundary ? 'Outside selected group. Static relationship; runtime unverified.' :
             `${entry.count} analyzed components. ${entry.group ? tree.groups.get(entry.group).basis : 'Source: '+(tree.byId.get(entry.id).path || tree.byId.get(entry.id).sources?.join('; ') || 'static evidence')}`.slice(0,1000)}));
     const scope = `${breadcrumb.map(b=>b.label).join(' / ')} · Page ${page+1}/${pages} · ${group.members.size} components in scope`;
+    const sourceEdges=tree.graph.edges.filter(edge=>group.members.has(edge.source)||group.members.has(edge.target));
+    const referencedIds=new Set(sourceEdges.flatMap(edge=>[edge.source,edge.target]));
     return {schema:'injecticide-group-view/v1',group_id:groupId,page:page+1,pages,breadcrumb,scope,
         grouping_basis:group.basis,runtime_verified:false,entries,collapsed_relationships:collapsed,
         not_drawn_relationships:excluded,not_drawn_connections:Math.max(0,allEdges.length-edges.length),
@@ -2336,7 +2338,8 @@ function componentView(tree, groupId = 'root', page = 0) {
         map:{schema_version:1,name:breadcrumb.map(b=>b.label).join(' / ').slice(0,160),nodes,
             edges:edges.map(({id,source,target,untrusted,write})=>({id,source,target,untrusted,write}))},
         connections:edges, source_nodes:tree.graph.nodes.filter(node=>group.members.has(node.id)),
-        source_edges:tree.graph.edges.filter(edge=>group.members.has(edge.source)||group.members.has(edge.target))};
+        boundary_source_nodes:tree.graph.nodes.filter(node=>referencedIds.has(node.id)&&!group.members.has(node.id)),
+        source_edges:sourceEdges};
 }
 
 // Uncompressed ZIP with UTF-8 names. One download avoids browser multi-download
@@ -2370,12 +2373,14 @@ function GroupedArchitecture({result,onOpenFile,buildInfo}) {
     const tree = React.useMemo(()=>componentHierarchy(graph),[graph]);
     const [groupId,setGroupId] = useState('root'), [page,setPage] = useState(0), [selected,setSelected] = useState(null);
     const [busy,setBusy] = useState(false), [message,setMessage] = useState('');
+    const exportTimestamp = React.useMemo(()=>filenameTimestamp(),[result]);
     const view = React.useMemo(()=>componentView(tree,groupId,page),[tree,groupId,page]);
     function open(id) {setGroupId(id);setPage(0);setSelected(null);}
-    const filename = (kind,ext)=>scanDownloadName(result,buildInfo,kind,ext);
-    const stem = (item)=>'group-'+[...tree.groups.keys()].indexOf(item.group_id)+'-'+
+    const filename = (kind,ext)=>scanDownloadName(result,buildInfo,kind,ext,exportTimestamp);
+    // Put both identities first: the shared filename helper bounds kind labels.
+    const stem = (item)=>'group-'+[...tree.groups.keys()].indexOf(item.group_id)+'-p'+String(item.page).padStart(2,'0')+'-'+
         item.breadcrumb.slice(1).map(b=>b.label).join('-').replace(/[^a-z0-9-]+/gi,'-').slice(0,70)+
-        '-page-'+String(item.page).padStart(2,'0');
+        (item.group_id==='root'?'overview':'');
     const legend = 'Groups collapse supporting files. Outside = boundary group. Gold = declared untrusted content or writes. Runtime unverified.';
     const exportView = item => ({...item,artifact_sha256:result.governance_evidence?.artifact_sha256 || null,
         analysis_limits:graph.limits || [],analysis_scope:graph.scope});
