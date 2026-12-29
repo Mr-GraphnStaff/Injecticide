@@ -120,3 +120,10 @@ audit checks this public-research worker separately from correction proposals,
 current approval and base-scanner regressions. A failed public job is not proof
 that corrections failed, and a successful public job is not proof a correction
 was activated.
+
+The default local-model research review selects from finite evidence IDs built
+from captured public excerpts. The worker reconstructs the source/quote pair and
+still validates literal membership. Free model-generated quotations cannot
+become source evidence. Detailed scan exports include correction application,
+research-feedback and finite-signal delivery state; activity alone is not proof
+that an override affected a finding.
